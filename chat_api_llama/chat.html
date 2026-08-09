@@ -1926,10 +1926,24 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // com um valor reconhecido de verdade já são excluídas mais acima (linha
             // "k.isAction && recognizedActionValues.has(k.value)"), por isso não há
             // risco de isto apanhar a versão correta em vez da duplicata.
+            //
+            // Descoberta testando na prática: comparar só contra o value interno
+            // ("Space", "BkSp") não bastava - o modelo às vezes gera a duplicata
+            // usando a PALAVRA em português que disparou o pedido ("Espaço", sem
+            // acento "Espaco") ou o nome em inglês ("Backspace"), nenhum dos quais
+            // bate com "space"/"bksp" ao comparar por value. Corrigido reutilizando
+            // o próprio regex de cada ação já ativa (o mesmo usado para detetar o
+            // pedido na descrição) contra o texto da tecla suspeita - cobre
+            // qualquer variante que o regex já reconheça, sem precisar de manter
+            // uma lista à parte de "palavras equivalentes".
             const activeActionValuesLower = new Set([...activeActionValues].map(v => v.toLowerCase()));
+            const activeActionDefsList = [...activeActionValues].map(v => ACTION_DEFS.find(d => d.value === v)).filter(Boolean);
             const isMisalignedActionDuplicate = k => {
-                return activeActionValuesLower.has(normalizeText(k.image || '')) ||
-                    activeActionValuesLower.has(normalizeText(k.label || ''));
+                const imgLower = normalizeText(k.image || '');
+                const lblLower = normalizeText(k.label || '');
+                if (activeActionValuesLower.has(imgLower) || activeActionValuesLower.has(lblLower)) return true;
+                const text = normalizeText(`${k.image || ''} ${k.label || ''} ${k.value || ''}`);
+                return activeActionDefsList.some(def => def.rx.test(text));
             };
 
             // O modelo por vezes gera uma tecla de texto solta com a própria palavra
