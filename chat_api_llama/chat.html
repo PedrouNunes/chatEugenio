@@ -1856,8 +1856,26 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 }
             }
 
+            // "as quatro setas"/"as setas de navegação" (sem nomear nenhuma direção
+            // específica) - confirmado na prática que sem isto o modelo, sem
+            // exemplo nenhum pra imitar, inventa uma representação quebrada (ex.
+            // imagem "<-^>", value "esquerda" em vez de "Left"). Só ativa quando
+            // NENHUMA direção específica é mencionada - "seta para cima" sozinho
+            // continua a ser tratado só pela deteção normal de Up abaixo, sem
+            // disparar as outras 3 por engano.
+            const hasSpecificDirection = /\bcima\b|\bbaixo\b|\besquerda\b|\bdireita\b/.test(norm);
+            if (/\bsetas?\b/.test(norm) && !hasSpecificDirection) {
+                for (const val of ['Up', 'Down', 'Left', 'Right']) {
+                    const def = ACTION_DEFS.find(d => d.value === val);
+                    if (def && !activeActionValues.has(val)) {
+                        specials.push(makeKey(def.image, def.value, def.label, true));
+                        activeActionValues.add(def.value);
+                    }
+                }
+            }
+
             for (const def of ACTION_DEFS) {
-                if (activeActionValues.has(def.value)) continue; // já tratada pelo intervalo acima
+                if (activeActionValues.has(def.value)) continue; // já tratada pelo intervalo/setas acima
                 if (def.rx.test(norm)) {
                     if (isRemovalIntent(def.rx)) {
                         removedActionValues.add(def.value);
