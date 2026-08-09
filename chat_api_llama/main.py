@@ -207,11 +207,28 @@ def create_keyboard(req: KeyboardRequest):
 
     if req.reference_keyboard and not history:
         history = [
-            {"role": "user",      "content": "Usa este teclado como base."},
+            {"role": "user",      "content": "Aqui está um teclado de referência - continua a editar a partir dele conforme os próximos pedidos."},
             {"role": "assistant", "content": req.reference_keyboard},
         ]
     elif req.reference_keyboard:
-        history.append({"role": "assistant", "content": req.reference_keyboard})
+        # reference_keyboard reflete o estado mais atual do preview (com
+        # eventuais edições manuais do utilizador), que tem prioridade sobre
+        # o que já estava no fim do histórico - mas ACRESCENTAR um novo turno
+        # "assistant" aqui, quando o histórico já termina em "assistant"
+        # (o caso normal: reabrir um teclado, ou qualquer segunda mensagem
+        # em diante de uma conversa), criava dois turnos "assistant" seguidos
+        # sem nenhum "user" no meio. Estrutura de conversa inválida - a
+        # maioria dos modelos de chat espera alternância estrita
+        # user/assistant/user/assistant, e um modelo pequeno pode reagir de
+        # forma imprevisível a isto (confirmado em dois casos reais opostos:
+        # ignorar por completo o pedido novo, ou esquecer todo o conteúdo
+        # anterior). Corrigido substituindo o conteúdo do último turno
+        # assistant em vez de duplicar; só acrescenta um novo turno se por
+        # algum motivo o histórico não terminar em "assistant".
+        if history and history[-1]["role"] == "assistant":
+            history[-1]["content"] = req.reference_keyboard
+        else:
+            history.append({"role": "assistant", "content": req.reference_keyboard})
 
     tec_content = generate_keyboard_with_history(req.description, history)
     tec_content = fix_encoding(tec_content)

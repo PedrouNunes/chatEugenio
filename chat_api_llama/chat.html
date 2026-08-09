@@ -649,15 +649,6 @@
             letter-spacing: 0.3px;
         }
 
-        .preview-warn {
-            font-size: 11px;
-            color: #92400e;
-            background: rgba(217, 119, 6, .1);
-            border: 1px solid rgba(217, 119, 6, .3);
-            padding: 2px 8px;
-            border-radius: 4px;
-        }
-
         .preview-keyboard {
             padding: 10px 12px 12px;
             background: #fff;
@@ -2282,11 +2273,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             titleSpan.textContent = '👁 Preview do teclado - revê as teclas antes de aprovar';
             hdr.appendChild(titleSpan);
 
+            // "Removidas automaticamente" é informação de diagnóstico, não algo que
+            // o utilizador final precisa de ver na interface - fica só no console
+            // do navegador (F12), acessível a quem sabe procurar (dev/manutenção),
+            // sem poluir o preview de quem só está a usar o chat normalmente.
             if (removedCount > 0) {
-                const infoEl = document.createElement('div');
-                infoEl.className = 'preview-warn';
-                infoEl.textContent = `ℹ️ ${removedCount} tecla(s) não pedida(s) foram removidas automaticamente`;
-                hdr.appendChild(infoEl);
+                console.info(`[chatEugenio] ${removedCount} tecla(s) não pedida(s) foram removidas automaticamente do preview.`);
             }
 
             wrap.appendChild(hdr);
@@ -2938,9 +2930,20 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 // pior a pedidos de continuação nesse caso específico. Usa a
                 // versão saneada (sem TECLA_IMAGEM) - o modelo nunca deve ver
                 // essa sintaxe, aqui ou em qualquer outro lugar.
+                //
+                // A frase sintética ("Aqui está um teclado de referência...")
+                // foi reformulada depois de um caso real onde pedir uma edição
+                // (adicionar um pictograma) a um teclado reaberto não teve
+                // nenhum efeito - o modelo devolveu o conteúdo inalterado. A
+                // frase anterior ("Usa este teclado como base") não tem
+                // exemplo nenhum no SYSTEM_PROMPT, e a hipótese era que um
+                // modelo pequeno pudesse interpretá-la como "preserva isto
+                // tal como está". A causa real acabou por ser outra (ver
+                // main.py, correção da duplicação de turno "assistant"), mas
+                // esta frase mais clara não faz mal manter.
                 if (memoryOn) {
                     const sanitized = sanitizeTecTextForModel(data.content);
-                    conversationHistory.push({ role: 'user', content: 'Usa este teclado como base.' });
+                    conversationHistory.push({ role: 'user', content: 'Aqui está um teclado de referência - continua a editar a partir dele conforme os próximos pedidos.' });
                     conversationHistory.push({ role: 'assistant', content: sanitized });
                     if (conversationHistory.length > 12) conversationHistory = conversationHistory.slice(-12);
                     lastGeneratedTec = sanitized;
@@ -3310,7 +3313,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             try {
                 const history = memoryOn ? conversationHistory : [];
                 if (uploadedKeyboard && !history.length) {
-                    history.push({ role: 'user', content: 'Usa este teclado como base.' });
+                    history.push({ role: 'user', content: 'Aqui está um teclado de referência - continua a editar a partir dele conforme os próximos pedidos.' });
                     history.push({ role: 'assistant', content: sanitizeTecTextForModel(uploadedKeyboard) });
                 }
 
@@ -3335,8 +3338,16 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 // bem uma regra geral do system prompt sozinha, isto ajuda a
                 // consistência turno a turno. Só se aplica quando há de facto algo
                 // para preservar (primeiro pedido da conversa fica como está).
+                //
+                // O pedido de verdade vem PRIMEIRO na frase, "mantém o resto" fica
+                // como cláusula a seguir - não o contrário. Versão anterior
+                // ("Mantém todas as teclas do teclado atual e faz isto: X") começava
+                // pela instrução de preservar tudo, e só depois vinha o pedido novo;
+                // suspeita-se que isto fazia um modelo pequeno tratar "mantém tudo"
+                // como a instrução principal e o pedido novo como secundário, ao
+                // ponto de o ignorar por completo em alguns casos.
                 const finalDescription = hasExistingContent
-                    ? `Mantém todas as teclas do teclado atual e faz isto: ${descriptionForModel}`
+                    ? `${descriptionForModel} (mantém também todas as teclas já existentes no teclado atual)`
                     : descriptionForModel;
 
                 const res = await fetch('http://localhost:8000/keyboard', {
