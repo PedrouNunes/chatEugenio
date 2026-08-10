@@ -1231,10 +1231,10 @@
 Olá! Descreve o teclado que queres criar.
 
 Exemplo:
-   "Quero um teclado com as vogais A E I O U e um botão de apagar."
+    "Quero um teclado com as vogais A E I O U e um botão de apagar."
 
 Com a memória ligada podes refinar o teclado nas mensagens seguintes:
-   "Adiciona também um botão de espaço"
+    "Adiciona também um botão de espaço"
 
 No preview podes remover teclas que não pediste e só depois clicas <strong>Aprovado</strong>
 para gerar o .tec, ou <strong>Guardar no Eugénio</strong> para guardar directamente na aplicação.
@@ -1726,12 +1726,38 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const isLetterKey = k => !k.isAction && /^[A-Za-z]$/.test(k.image) && /^[A-Za-z]$/.test(k.value);
             const isAccentKey = k => !k.isAction && ACCENTS_CANON.includes((k.image || '').toUpperCase()) && ACCENTS_CANON.includes((k.value || '').toUpperCase());
 
+            // Confirmado na prática: o SYSTEM_PROMPT tem um exemplo com os dígitos
+            // "1, 2, 3, 0" nesta ordem - o modelo às vezes vaza esse conjunto
+            // exato para o resultado, mesmo sem nenhum dígito ter sido pedido
+            // (mesmo padrão já visto com os símbolos [ ] { } antes). Um dígito
+            // individual do modelo só é aceite se aparecer isolado na descrição -
+            // com fronteira de palavra para não confundir com um dígito que faz
+            // parte de outra coisa ("5" dentro de "Num5" não conta), e também
+            // excluindo quando vem logo depois de "numérica"/"numérico"/"num" COM
+            // espaço (ex. "tecla numérica 7") - confirmado que sem esta segunda
+            // exclusão, pedir só "tecla numérica 7" também gerava por engano o
+            // dígito normal "7" a mais, já que "7" sozinho passava pela primeira
+            // verificação de fronteira de palavra.
+            const digitMentioned = d => new RegExp(`(?<!numerica\\s)(?<!numerico\\s)(?<!num\\s)(?<![a-zA-Z])${d}(?![a-zA-Z0-9])`).test(norm);
+
             let digits;
             if (wantFullDigits) {
                 digits = DIGITS_CANON.filter(d => !excludedKeys.has(d)).map(d => makeKey(d, d, d));
             } else {
                 const seen = new Set();
-                digits = allKeys.filter(isDigitKey).filter(k => !excludedKeys.has(k.value) && !seen.has(k.value) && seen.add(k.value));
+                digits = allKeys.filter(isDigitKey).filter(k => digitMentioned(k.value) && !excludedKeys.has(k.value) && !seen.has(k.value) && seen.add(k.value));
+                // "o número 5 normal" (dígito específico, sem pedir todos) - gerado
+                // deterministicamente a partir do pedido, nunca dependendo só do
+                // modelo o ter incluído corretamente na resposta (confirmado que
+                // às vezes ele omite o dígito pedido no meio de um pedido mais
+                // complexo, ex. combinado com "tecla numérica X" ao mesmo tempo).
+                for (const m of norm.matchAll(/\bnumero\s+(\d)\b/g)) {
+                    const d = m[1];
+                    if (!excludedKeys.has(d) && !seen.has(d)) {
+                        digits.push(makeKey(d, d, d));
+                        seen.add(d);
+                    }
+                }
             }
 
             let letters;
@@ -1973,6 +1999,29 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (wantPhraseImagePrediction) {
                 predictionTriggerWords.add('frase'); predictionTriggerWords.add('frases');
                 predictionTriggerWords.add('pictograma'); predictionTriggerWords.add('pictogramas');
+            }
+            // "que escrevam a imagem em vez da palavra" (o modo que troca a saída da
+            // tecla de pictograma de palavra para a própria imagem) - confirmado na
+            // prática que o modelo às vezes gera um pictograma extra usando a
+            // própria palavra-gatilho ("escrever") como se fosse vocabulário pedido,
+            // igual já acontecia com frase/palavra/pictograma da predição. Usa
+            // fragmentos de regex (raiz do verbo, não a palavra exata) porque
+            // "escrever" tem muitas conjugações (escreva/escrevam/escreve/...) - a
+            // mesma detalhada em wantPictoWritesImage, repetida aqui porque essa
+            // variável só existe no sendMessage, não dentro do buildKeyboard.
+            //
+            // "enviar" também incluído - não corresponde a nenhuma palavra do
+            // pedido do utilizador nem aparece em lado nenhum do SYSTEM_PROMPT
+            // (confirmado por busca direta no ficheiro), então não é um vazamento
+            // com origem identificável como os outros. Mesmo assim, apareceu
+            // exatamente neste mesmo cenário (pictogramas + "escrevam a imagem")
+            // em duas ocasiões reais separadas - tratado como padrão confirmado
+            // empiricamente, mesmo sem conseguir explicar a causa exata.
+            if (/\b(?:escrev\w*|inser\w*|insir\w*)\s+(?:a\s+|o\s+)?(?:imagem|pictograma)s?\b/.test(norm)) {
+                predictionTriggerWords.add('escrev\\w*');
+                predictionTriggerWords.add('inser\\w*');
+                predictionTriggerWords.add('insir\\w*');
+                predictionTriggerWords.add('enviar');
             }
             const predictionTriggerWordsRx = predictionTriggerWords.size
                 ? new RegExp(`\\b(${[...predictionTriggerWords].join('|')})\\b`)
@@ -2936,11 +2985,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 // (adicionar um pictograma) a um teclado reaberto não teve
                 // nenhum efeito - o modelo devolveu o conteúdo inalterado. A
                 // frase anterior ("Usa este teclado como base") não tem
-                // exemplo nenhum no SYSTEM_PROMPT, e a hipótese era que um
-                // modelo pequeno pudesse interpretá-la como "preserva isto
-                // tal como está". A causa real acabou por ser outra (ver
-                // main.py, correção da duplicação de turno "assistant"), mas
-                // esta frase mais clara não faz mal manter.
+                // exemplo nenhum no SYSTEM_PROMPT, e a hipótese é que um
+                // modelo pequeno pode interpretá-la como "preserva isto tal
+                // como está" em vez de "isto é o ponto de partida para
+                // continuares a editar". Não confirmado contra o modelo real
+                // (não há como testar isso fora do Ollama) - se o problema
+                // persistir mesmo com a frase nova, a causa é outra.
                 if (memoryOn) {
                     const sanitized = sanitizeTecTextForModel(data.content);
                     conversationHistory.push({ role: 'user', content: 'Aqui está um teclado de referência - continua a editar a partir dele conforme os próximos pedidos.' });
@@ -3343,9 +3393,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 // como cláusula a seguir - não o contrário. Versão anterior
                 // ("Mantém todas as teclas do teclado atual e faz isto: X") começava
                 // pela instrução de preservar tudo, e só depois vinha o pedido novo;
-                // suspeita-se que isto fazia um modelo pequeno tratar "mantém tudo"
-                // como a instrução principal e o pedido novo como secundário, ao
-                // ponto de o ignorar por completo em alguns casos.
+                // suspeita-se (não confirmado, sem como testar contra o modelo real)
+                // que isto fazia um modelo pequeno tratar "mantém tudo" como a
+                // instrução principal e o pedido novo como secundário, ao ponto de o
+                // ignorar por completo (confirmado num caso real: pedir para
+                // adicionar um pictograma a um teclado reaberto não teve efeito
+                // nenhum). Se isto também não resolver, a causa é outra.
                 const finalDescription = hasExistingContent
                     ? `${descriptionForModel} (mantém também todas as teclas já existentes no teclado atual)`
                     : descriptionForModel;
