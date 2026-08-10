@@ -1275,7 +1275,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         let currentPreviewSections = null; // sections do preview atual (inclui edições do utilizador)
         let currentWants = {};             // categorias ativas na conversa atual (acumuladas por refinamento)
 
-        // --- Gestão de conversas ---
+        // Gestão de conversas 
         // Cada conversa: { id, title, date, html }
         let conversations = [];
         let activeConvId = null;
@@ -1377,7 +1377,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
         // Move os nós DOM vivos da conversa ativa para um DocumentFragment guardado,
         // em vez de os serializar para uma string de HTML. Isto preserva os closures
-        // de JavaScript dos botões (onclick, edição inline por duplo-clique, etc.) -
+        // de JavaScript dos botões (onclick, edição inline por duplo-clique, etc.) 
         // era a causa real do bug em que guardar um teclado numa conversa bloqueava
         // o botão "Aprovado" noutra: o innerHTML antigo perdia os listeners de TODOS
         // os previews ao restaurar, mesmo os que nunca tinham sido aprovados. Ao
@@ -1591,7 +1591,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         function buildKeyboard(llmSections, description, prevWants = {}, prevSections = null) {
             const norm = normalizeText(description);
 
-            // ── Deteção de remoção de categorias inteiras ──────────────────────────────
+            // Deteção de remoção de categorias inteiras 
             // "remova os números", "sem acentos", "retire os caracteres especiais", etc.
             const REMOVE_RX = /\b(?:remov|retir|tir[ae]|elimin|sem(?:\s+o|\s+a|\s+os|\s+as)?)\w*\s*/;
 
@@ -1609,7 +1609,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const removeAccents = REMOVE_RX.test(norm) && /acentos?/.test(norm.slice(norm.search(REMOVE_RX)));
             const removeSpecials = REMOVE_RX.test(norm) && /caracteres?\s+especiais?|s[ií]mbolos?/.test(norm.slice(norm.search(REMOVE_RX))) && !SINGLE_SYMBOL_EXCL_RX.test(norm);
 
-            // ── Merge com prevWants (acumulação entre rondas) ─────────────────────────
+            //  Merge com prevWants (acumulação entre rondas) 
             const wantFullDigits = !removeDigits && (!!prevWants.digits || /numeros?\s+de\s+0\s*a\s*9|\b0\s*a\s*9\b|todos os numeros/.test(norm));
             const wantFullAlphabet = !removeAlphabet && (!!prevWants.alphabet || /alfabeto|ordem alfabetica|todas as letras/.test(norm));
             const wantAccents = !removeAccents && (!!prevWants.accents || /acento|agudo|\bgrave\b|\btil\b|circunflexo|cedilha/.test(norm));
@@ -1620,7 +1620,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 || /\b[A-Z](?:\s*,\s*[A-Z])+\b/.test(description));
             const wantSomeAccents = !removeAccents && (!!prevWants.someAccents || wantAccents);
 
-            // ── Predição de palavras/frases (TECLA_PREDICAO / TECLA_PREDICAO_FRASE) ───
+            // Predição de palavras/frases (TECLA_PREDICAO / TECLA_PREDICAO_FRASE) 
             // Estas teclas não têm imagem/valor/etiqueta - são preenchidas em tempo real
             // pelo motor de predição do Eugénio. O número de teclas pedidas define quantas
             // linhas "nuas" são geradas (confirmado em Qwerty.tec: 4 para palavras, 2 para
@@ -1658,7 +1658,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const wordImagePredictionCount = wantWordImagePrediction ? (extractCount(wordImagePredCountRx) || prevWants.wordImagePredictionCount || 4) : 0;
             const phraseImagePredictionCount = wantPhraseImagePrediction ? (extractCount(phraseImagePredCountRx) || prevWants.phraseImagePredictionCount || 2) : 0;
 
-            // ── Deteção de exclusão de itens individuais ──────────────────────────────
+            // Deteção de exclusão de itens individuais 
             // "remova o número 0", "sem a letra A", "retire o símbolo @"
             const excludedKeys = new Set(prevWants.excludedKeys || []);
 
@@ -1686,7 +1686,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // em vez de aparecer como uma tecla extra não pedida.
             function collapseRepeatedWord(s) {
                 if (!s) return s;
-                // Trata espaço real E o separador ;;; do formato .tec como equivalentes -
+                // Trata espaço real E o separador ;;; do formato .tec como equivalentes 
                 // o campo image nunca é convertido de ;;; para espaço (só a label é),
                 // por isso a repetição pode aparecer com qualquer um dos dois separadores.
                 const parts = s.trim().split(/\s+|;;;/).filter(Boolean);
@@ -1700,13 +1700,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 if (k.isAction) return k;
                 // O modelo nunca foi ensinado a sintaxe TECLA_IMAGEM (pictogramas
                 // são só pós-processamento no frontend, feito depois desta
-                // função correr) - qualquer TECLA_IMAGEM na saída FRESCA do
+                // função correr) ualquer TECLA_IMAGEM na saída FRESCA do
                 // modelo é sempre uma tentativa de imitação, nunca legítima, e
                 // já vimos isso gerar tanto palavra duplicada como teclas
                 // inteiras a desaparecer numa ronda de refinamento. Por isso
                 // rebaixa-se sempre a uma tecla de texto normal antes de mais
                 // nada, sujeita à mesma limpeza de palavra repetida que
-                // qualquer outra tecla - se o pedido realmente tinha
+                // qualquer outra tecla se o pedido realmente tinha
                 // "pictogramas", a promoção verdadeira acontece depois, no
                 // sendMessage(), a partir desta versão já limpa.
                 const base = k.isPicto
@@ -1811,11 +1811,11 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             } else {
                 // Sem "caracteres especiais" pedido em bloco, um símbolo individual
                 // só é aceite se o próprio caractere aparecer literalmente no pedido
-                // do utilizador (ex. "cria uma tecla com o símbolo @") - sem isto, o
+                // do utilizador (ex. "cria uma tecla com o símbolo @"), sem isto, o
                 // modelo às vezes "vaza" os exemplos do SYSTEM_PROMPT (que ensina o
                 // formato certo usando [ ] { } como amostra) para o resultado, mesmo
                 // sem ninguém ter pedido símbolo nenhum. Confirmado na prática com
-                // um pedido de pictograma "com que escrevam a imagem" - o modelo
+                // um pedido de pictograma "com que escrevam a imagem" o modelo
                 // devolveu [ ] { } do nada, sem relação nenhuma com o pedido.
                 const seen = new Set();
                 symbolKeys = allKeys.filter(isSymbolKey)
@@ -1850,13 +1850,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const activeActionValues = new Set();
             const removedActionValues = new Set();
 
-            // Intervalos de teclas de função ("F1 até F12", "F3 a F7") - sem isto, só
+            // Intervalos de teclas de função ("F1 até F12", "F3 a F7"), sem isto, só
             // as duas pontas literalmente escritas no pedido batem com o regex de
             // cada F-key individual, e tudo o que estiver no meio (mesmo que o
             // modelo tenha tentado gerar corretamente, percebendo a intenção de
             // intervalo) seria descartado pela camada de "ação não pedida" mais
             // abaixo. Resolve-se aqui, deterministicamente, como já se faz para
-            // "alfabeto completo" ou "todos os dígitos" - nunca depender do modelo
+            // "alfabeto completo" ou "todos os dígitos", nunca depender do modelo
             // para enumerar o intervalo sozinho.
             const fKeyRangeMatch = norm.match(/\bf\s*(\d{1,2})\s*(?:ate|a|-)\s*f?\s*(\d{1,2})\b/);
             if (fKeyRangeMatch) {
@@ -1874,10 +1874,10 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             }
 
             // "as quatro setas"/"as setas de navegação" (sem nomear nenhuma direção
-            // específica) - confirmado na prática que sem isto o modelo, sem
+            // específica), confirmado na prática que sem isto o modelo, sem
             // exemplo nenhum pra imitar, inventa uma representação quebrada (ex.
             // imagem "<-^>", value "esquerda" em vez de "Left"). Só ativa quando
-            // NENHUMA direção específica é mencionada - "seta para cima" sozinho
+            // NENHUMA direção específica é mencionada,"seta para cima" sozinho
             // continua a ser tratado só pela deteção normal de Up abaixo, sem
             // disparar as outras 3 por engano.
             const hasSpecificDirection = /\bcima\b|\bbaixo\b|\besquerda\b|\bdireita\b/.test(norm);
@@ -1927,12 +1927,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             };
 
             // O modelo por vezes cria uma "tecla" literal com o nome do diacrítico
-            // (ex: uma tecla chamada "til") em vez de gerar ã/õ - também é ruído.
+            // (ex: uma tecla chamada "til") em vez de gerar ã/õ, também é ruído.
             const NOISE_WORD_RX = /\b(til|tilde|agudo|grave|circunflexo|cedilha|trema|diacritico)\b/;
             // Verifica só image/value (o conteúdo real da tecla), nunca a label.
             // Teclas de acento morto reais do Eugénio têm label descritiva com o nome
             // do diacrítico (ex: image "~" value "~" label "Til", ou image "´" value "´"
-            // label "Acento agudo" - confirmado em Qwerty.tec exportado do Eugénio).
+            // label "Acento agudo", confirmado em Qwerty.tec exportado do Eugénio).
             // O ruído real é quando o MODELO usa a palavra como o próprio símbolo
             // (ex: image "til" em vez de "~").
             const isNoiseWordKey = k => {
@@ -1942,18 +1942,18 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             };
 
             // O modelo por vezes gera uma segunda linha malformada pra uma ação já
-            // corretamente reconhecida noutro lado - de duas formas diferentes já
+            // corretamente reconhecida noutro lado de duas formas diferentes já
             // vistas: (1) sem <---> nem colchetes, com o value trocado por outro
             // campo (ex. "espaco Space 1 1 -1 -1" → value vira "1"); (2) COM <--->
             // (por isso marcada isAction=true), mas com label/value trocados e um
             // value sem sentido nenhum (ex. "<---> PgUp Página;;;anterior 1 -1 -1" →
             // value vira "Página anterior", que não é comando válido). A primeira
-            // versão desta função só verificava o caso (1) - não bastava, porque o
+            // versão desta função só verificava o caso (1), não bastava, porque o
             // caso (2) tem <---> e passa despercebido pela verificação de "isto já é
             // uma ação reconhecida com valor válido" (o valor não é reconhecido).
             //
             // Só compara contra ações JÁ confirmadas como pedidas nesta ronda
-            // (activeActionValues), nunca contra a lista completa de ACTION_DEFS -
+            // (activeActionValues), nunca contra a lista completa de ACTION_DEFS,
             // isto é de propósito, para não arriscar descartar vocabulário espacial
             // legítimo ("cima", "baixo", "direita", "esquerda" são conceitos válidos
             // de ensinar, não só nomes de setas) a não ser que exista mesmo uma
@@ -1963,12 +1963,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // risco de isto apanhar a versão correta em vez da duplicata.
             //
             // Descoberta testando na prática: comparar só contra o value interno
-            // ("Space", "BkSp") não bastava - o modelo às vezes gera a duplicata
+            // ("Space", "BkSp") não bastava, o modelo às vezes gera a duplicata
             // usando a PALAVRA em português que disparou o pedido ("Espaço", sem
             // acento "Espaco") ou o nome em inglês ("Backspace"), nenhum dos quais
             // bate com "space"/"bksp" ao comparar por value. Corrigido reutilizando
             // o próprio regex de cada ação já ativa (o mesmo usado para detetar o
-            // pedido na descrição) contra o texto da tecla suspeita - cobre
+            // pedido na descrição) contra o texto da tecla suspeita, cobre
             // qualquer variante que o regex já reconheça, sem precisar de manter
             // uma lista à parte de "palavras equivalentes".
             const activeActionValuesLower = new Set([...activeActionValues].map(v => v.toLowerCase()));
@@ -1983,14 +1983,14 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
             // O modelo por vezes gera uma tecla de texto solta com a própria palavra
             // gatilho da predição (ex. "frase" ao pedir "predição de frase", ou
-            // "pictograma" ao pedir "predição de pictograma") - trata o pedido da
+            // "pictograma" ao pedir "predição de pictograma"), trata o pedido da
             // FUNCIONALIDADE como se fosse um pedido de VOCABULÁRIO. Mesmo padrão do
             // que já acontecia com ações confundidas com palavras, só que agora do
             // lado da predição. Confirmado que a palavra-gatilho pode vir sozinha
             // ("frase") ou dentro de uma frase maior gerada pelo modelo ("Sintetizar
-            // frase") - por isso usa fronteira de palavra (\b), não igualdade exata.
+            // frase"), por isso usa fronteira de palavra (\b), não igualdade exata.
             // Só filtra a palavra-gatilho da predição que foi efetivamente pedida
-            // nesta ronda - "frase" nunca é tocada se não se pediu nenhuma predição
+            // nesta ronda, "frase" nunca é tocada se não se pediu nenhuma predição
             // de frase, para não arriscar vocabulário legítimo.
             const predictionTriggerWords = new Set();
             if (wantWordPrediction) { predictionTriggerWords.add('palavra'); predictionTriggerWords.add('palavras'); }
@@ -2001,21 +2001,21 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 predictionTriggerWords.add('pictograma'); predictionTriggerWords.add('pictogramas');
             }
             // "que escrevam a imagem em vez da palavra" (o modo que troca a saída da
-            // tecla de pictograma de palavra para a própria imagem) - confirmado na
+            // tecla de pictograma de palavra para a própria imagem), confirmado na
             // prática que o modelo às vezes gera um pictograma extra usando a
             // própria palavra-gatilho ("escrever") como se fosse vocabulário pedido,
             // igual já acontecia com frase/palavra/pictograma da predição. Usa
             // fragmentos de regex (raiz do verbo, não a palavra exata) porque
-            // "escrever" tem muitas conjugações (escreva/escrevam/escreve/...) - a
+            // "escrever" tem muitas conjugações (escreva/escrevam/escreve/...), a
             // mesma detalhada em wantPictoWritesImage, repetida aqui porque essa
             // variável só existe no sendMessage, não dentro do buildKeyboard.
             //
-            // "enviar" também incluído - não corresponde a nenhuma palavra do
+            // "enviar" também incluído, não corresponde a nenhuma palavra do
             // pedido do utilizador nem aparece em lado nenhum do SYSTEM_PROMPT
             // (confirmado por busca direta no ficheiro), então não é um vazamento
             // com origem identificável como os outros. Mesmo assim, apareceu
             // exatamente neste mesmo cenário (pictogramas + "escrevam a imagem")
-            // em duas ocasiões reais separadas - tratado como padrão confirmado
+            // em duas ocasiões reais separadas, tratado como padrão confirmado
             // empiricamente, mesmo sem conseguir explicar a causa exata.
             if (/\b(?:escrev\w*|inser\w*|insir\w*)\s+(?:a\s+|o\s+)?(?:imagem|pictograma)s?\b/.test(norm)) {
                 predictionTriggerWords.add('escrev\\w*');
@@ -2027,11 +2027,11 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 ? new RegExp(`\\b(${[...predictionTriggerWords].join('|')})\\b`)
                 : null;
             const isPredictionTriggerWordDuplicate = k => {
-                // Nota: não exclui k.isAction aqui de propósito - uma tecla malformada
+                // Nota: não exclui k.isAction aqui de propósito, uma tecla malformada
                 // pode também ter <---> como imagem (fica isAction=true) mesmo sendo
                 // lixo; qualquer ação com um value genuinamente reconhecido já foi
                 // excluída mais acima no pipeline por outra verificação, antes de
-                // chegar aqui - só sobra o que é suspeito por definição.
+                // chegar aqui, só sobra o que é suspeito por definição.
                 if (k.isPrediction || !predictionTriggerWordsRx) return false;
                 return predictionTriggerWordsRx.test(normalizeText(k.value || '')) ||
                     predictionTriggerWordsRx.test(normalizeText(k.label || '')) ||
@@ -2044,7 +2044,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
             // Às vezes o modelo confunde uma palavra normal do pedido (ex. "escrever",
             // "dançar") com um botão de ação do SYSTEM_PROMPT que partilha texto na
-            // etiqueta (ex. "Escrever;;;em;;;aplicação;;;externa") - a intenção real
+            // etiqueta (ex. "Escrever;;;em;;;aplicação;;;externa"), a intenção real
             // era só uma palavra/pictograma, não o botão de sistema. Em vez de
             // descartar isto como "ação não pedida", tenta recuperar: se alguma
             // palavra da etiqueta aparecer literalmente no pedido do utilizador,
@@ -2068,7 +2068,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const recognizedActionValuesLower = new Set([...recognizedActionValues].map(v => v.toLowerCase()));
 
             // Palavras recuperadas (acima) entram na classificação como texto simples
-            // normal - só para o cálculo de "outras teclas", sem afetar dígitos/letras/
+            // normal, só para o cálculo de "outras teclas", sem afetar dígitos/letras/
             // acentos/ações que continuam a usar allKeys tal como estava.
             const allKeysForOthers = allKeys.map(k => {
                 if (!demotedFromAction.has(k)) return k;
@@ -2076,11 +2076,11 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 return { image: word, label: word, value: word, isAction: false };
             });
 
-            // Deduplica por identidade normalizada (case e acento insensível - usa a
+            // Deduplica por identidade normalizada (case e acento insensível, usa a
             // mesma normalizeText já usada no resto da função). Quando há conflito
             // entre uma tecla com pictograma e uma tecla de texto simples para a MESMA
             // palavra, a versão com pictograma tem sempre prioridade, independentemente
-            // de qual apareceu primeiro no texto do modelo - isto evita que, ao refinar
+            // de qual apareceu primeiro no texto do modelo, isto evita que, ao refinar
             // com memória ligada, o modelo reintroduza a versão em texto de uma palavra
             // já promovida a pictograma numa ronda anterior, e ela "vença" por engano
             // só por ter aparecido primeiro na resposta.
@@ -2104,7 +2104,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const others = [...otherById.values()];
 
             const sections = [];
-            // Predição vem primeiro - é a ordem observada em Qwerty.tec real do Eugénio.
+            // Predição vem primeiro, é a ordem observada em Qwerty.tec real do Eugénio.
             if (wordPredictionCount) sections.push({ name: 'palavras preditas', keys: Array.from({ length: wordPredictionCount }, () => ({ isPrediction: 'word' })) });
             if (wordImagePredictionCount) sections.push({ name: 'pictogramas preditos', keys: Array.from({ length: wordImagePredictionCount }, () => ({ isPrediction: 'wordImage' })) });
             if (phrasePredictionCount) sections.push({ name: 'frases preditas', keys: Array.from({ length: phrasePredictionCount }, () => ({ isPrediction: 'phrase' })) });
@@ -2135,12 +2135,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         // Duplicatas semânticas: por vezes o modelo gera duas versões quase iguais
-        // da mesma palavra - uma limpa ("água") e outra "elaborada" ("água
+        // da mesma palavra, uma limpa ("água") e outra "elaborada" ("água
         // pictograma", "água imagem"...), visto sobretudo em pedidos com
         // pictogramas, onde o modelo tenta representar a versão com imagem à sua
         // maneira e se atrapalha. O dedup acima (otherById) usa value|label e não
         // apanha isto porque as etiquetas são literalmente diferentes. Aqui a
-        // identidade usada é o value/image - campo mais estável, normalmente igual
+        // identidade usada é o value/image, campo mais estável, normalmente igual
         // nas duas variantes mesmo quando a etiqueta diverge. Entre duplicatas,
         // fica a de etiqueta mais curta, a mais provável de ser a versão limpa.
         function dedupThematicDuplicates(sections) {
@@ -2180,7 +2180,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     const pictoPath = colonIdx >= 0 ? imgField.slice(0, colonIdx) : imgField;
                     const pictoLabel = colonIdx >= 0 ? imgField.slice(colonIdx + 1) : (parts[4] || '');
                     const value = parts[3] || pictoLabel;
-                    // Por omissão, o último campo é a palavra - mas se for igual ao
+                    // Por omissão, o último campo é a palavra, mas se for igual ao
                     // caminho da imagem (repetido), significa que esta tecla escreve
                     // a PRÓPRIA IMAGEM ao ser premida, não a palavra (Escrita de
                     // Pictograma, confirmado num .tec real testado no Eugénio). Usa-se
@@ -2192,7 +2192,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     // O .tec só guarda o caminho do ficheiro local (ex.
                     // "CAT_IMG_pic\alimentos\pao.bmp", ou no formato mais antigo,
                     // de antes da organização por categoria, "CAT_IMG_pic\pao.bmp"
-                    // direto sem subpasta), nunca a URL do ARASAAC - por isso, ao
+                    // direto sem subpasta), nunca a URL do ARASAAC, por isso, ao
                     // reabrir um teclado guardado, é preciso montar uma URL que
                     // sirva esse .bmp já guardado, para não perder a
                     // pré-visualização da imagem no preview. O backend aceita os
@@ -2203,7 +2203,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                         : null;
                     // Formato novo tem subpasta de categoria (2 partes: categoria +
                     // ficheiro); o formato antigo, de antes da organização por
-                    // categoria, não tem (1 parte só, direto o ficheiro) - nesse
+                    // categoria, não tem (1 parte só, direto o ficheiro), nesse
                     // caso não há categoria para mostrar, fica sem badge.
                     const pictoCategory = relParts.length > 1 ? relParts[0] : null;
                     current.keys.push({
@@ -2211,7 +2211,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                         isPicto: true, pictoPath, pictoLabel, pictoUrl, pictoCategory, pictoWritesImage
                     });
                 } else if (line === 'TECLA TECLA_PREDICAO') {
-                    // Linha "nua" - sem imagem/valor/etiqueta, preenchida em tempo real
+                    // Linha "nua", sem imagem/valor/etiqueta, preenchida em tempo real
                     // pelo motor de predição do Eugénio. Confirmado em Qwerty.tec real.
                     if (!current) continue;
                     current.keys.push({ isPrediction: 'word' });
@@ -2219,13 +2219,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     if (!current) continue;
                     current.keys.push({ isPrediction: 'phrase' });
                 } else if (line === 'TECLA TECLA_PREDICAO_IMAGEM') {
-                    // Predição de pictograma - mesmo padrão de linha nua, confirmado
+                    // Predição de pictograma, mesmo padrão de linha nua, confirmado
                     // também em Qwerty.tec real.
                     if (!current) continue;
                     current.keys.push({ isPrediction: 'wordImage' });
                 } else if (line === 'TECLA TECLA_PREDICAO_FRASE_IMAGENS') {
                     // Nota: "IMAGENS" no plural aqui, ao contrário de TECLA_PREDICAO_IMAGEM
-                    // (singular) acima - confirmado byte a byte em Qwerty.tec real.
+                    // (singular) acima, confirmado byte a byte em Qwerty.tec real.
                     if (!current) continue;
                     current.keys.push({ isPrediction: 'phraseImage' });
                 } else if (line.startsWith('TECLA TECLA_NORMAL ')) {
@@ -2260,14 +2260,14 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
                 chunks.forEach((chunk, idx) => {
                     const suffix = chunks.length > 1 ? `;;;${idx + 1}` : '';
-                    // Nome da secção é escrito de forma legível no código (com espaços) -
+                    // Nome da secção é escrito de forma legível no código (com espaços)
                     // a conversão para ;;; acontece só aqui, na fronteira com o ficheiro .tec.
                     const rowName = (section.name + suffix).replace(/ /g, ';;;');
                     out += `LINHA ${rowName}\n`;
                     out += `GRUPO ${rowName}\n`;
                     out += `TECLA TECLA_VAZIA\n`;
                     for (const k of chunk) {
-                        // Teclas de predição não têm imagem/valor/etiqueta - são linhas
+                        // Teclas de predição não têm imagem/valor/etiqueta, são linhas
                         // "nuas", preenchidas em tempo real pelo motor do Eugénio.
                         if (k.isPrediction === 'word') { out += `TECLA TECLA_PREDICAO\n`; continue; }
                         if (k.isPrediction === 'phrase') { out += `TECLA TECLA_PREDICAO_FRASE\n`; continue; }
@@ -2276,23 +2276,23 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                         const lbl = k.label.replace(/ /g, ';;;');
                         if (k.isPicto && k.pictoPath) {
                             // Por omissão, o último campo (o que o Eugénio de facto
-                            // executa ao clicar) é a palavra - a tecla mostra a imagem
+                            // executa ao clicar) é a palavra, a tecla mostra a imagem
                             // mas escreve texto (Escrita de Texto no manual). Quando
                             // pictoWritesImage está marcado, esse campo passa a ser o
                             // próprio caminho da imagem outra vez (Escrita de
-                            // Pictograma) - confirmado num .tec real testado pelo
+                            // Pictograma), confirmado num .tec real testado pelo
                             // Pedro no Eugénio, onde clicar insere a imagem em vez
                             // da palavra.
                             const outputField = k.pictoWritesImage ? k.pictoPath : lbl;
                             out += `TECLA TECLA_IMAGEM ${k.pictoPath}:${k.pictoLabel} ${k.value} ${outputField} 1 -1 -1\n`;
                         } else {
-                            // O Eugénio não reconhece "PgUp"/"PgDown" como comando -
+                            // O Eugénio não reconhece "PgUp"/"PgDown" como comando 
                             // confirmado num .tec real que, mesmo com sintaxe correta,
                             // escreve o texto literal em vez de rolar a página. O único
                             // comando de rolagem que o Eugénio de facto reconhece é
                             // "Up"/"Down" (as setas). Para o botão continuar rotulado
                             // "PgUp"/"PgDown" (como foi pedido) mas executar de verdade,
-                            // troca-se só o value escrito no ficheiro - toda a lógica
+                            // troca-se só o value escrito no ficheiro, toda a lógica
                             // interna do chat (deteção, memória, contagem de teclas
                             // removidas, etc.) continua a usar "PgUp"/"PgDown" como
                             // identidade normalmente, isto é só a fronteira de escrita.
@@ -2310,7 +2310,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         function renderPreview(sections, parentGroup, originalDescription, removedCount = 0, suggestedName = '') {
             const KEYS_PER_ROW = 10;
             const removedKeys = [];   // teclas removidas manualmente pelo utilizador
-            // Regista este preview como o estado atual - usado como referência no próximo pedido
+            // Regista este preview como o estado atual, usado como referência no próximo pedido
             currentPreviewSections = sections;
 
             const wrap = document.createElement('div');
@@ -2323,7 +2323,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             hdr.appendChild(titleSpan);
 
             // "Removidas automaticamente" é informação de diagnóstico, não algo que
-            // o utilizador final precisa de ver na interface - fica só no console
+            // o utilizador final precisa de ver na interface, fica só no console
             // do navegador (F12), acessível a quem sabe procurar (dev/manutenção),
             // sem poluir o preview de quem só está a usar o chat normalmente.
             if (removedCount > 0) {
@@ -2338,7 +2338,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // Abre um seletor com várias correspondências do ARASAAC para a mesma
             // palavra, para trocar a imagem de uma tecla que já tem pictograma.
             // A troca reaproveita sempre o mesmo ficheiro .bmp (força overwrite no
-            // backend via force:true) - nunca cria um ficheiro novo nem duplica.
+            // backend via force:true), nunca cria um ficheiro novo nem duplica.
             function openPictoPicker(k) {
                 const overlay = document.createElement('div');
                 overlay.className = 'save-modal-overlay';
@@ -2423,7 +2423,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     sLabel.textContent = section.name.replace(/;;;/g, ' ');
                     kbd.appendChild(sLabel);
 
-                    // Divide em blocos - respeita section.cols se a grelha foi pedida explicitamente
+                    // Divide em blocos, respeita section.cols se a grelha foi pedida explicitamente
                     const perRow = section.cols || KEYS_PER_ROW;
                     const chunks = [];
                     for (let i = 0; i < section.keys.length; i += perRow) {
@@ -2431,7 +2431,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     }
 
                     // Se o último bloco tem só 1 tecla, junta com o anterior para não ficar
-                    // isolada - mas só quando a divisão é automática (grelha explícita é
+                    // isolada, mas só quando a divisão é automática (grelha explícita é
                     // para ser respeitada literalmente, mesmo com a última linha incompleta)
                     if (!section.cols && chunks.length > 1 && chunks[chunks.length - 1].length === 1) {
                         chunks[chunks.length - 2].push(...chunks.pop());
@@ -2446,7 +2446,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                             keyEl.className = 'pkey' + (k.isAction ? ' action-key' : '') + (k.isPicto ? ' picto' : '') + (k.isPrediction ? ' prediction' : '');
 
                             // display precisa de estar definido antes do if/else porque
-                            // rmBtn.title usa-o diretamente (não é closure - executa imediatamente)
+                            // rmBtn.title usa-o diretamente (não é closure, executa imediatamente)
                             const PREDICTION_LABELS = { word: '🔮 Palavra', phrase: '🔮 Frase', wordImage: '🔮 Pictograma', phraseImage: '🔮 Frase+Pictograma' };
                             const display = k.isPrediction
                                 ? (PREDICTION_LABELS[k.isPrediction] || '🔮 Predição')
@@ -2455,7 +2455,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                                     : (k.isAction ? k.label : (k.image !== '<--->' ? k.image : k.label));
 
                             if (k.isPicto && k.pictoUrl) {
-                                // Tecla com pictograma - mostra imagem + etiqueta
+                                // Tecla com pictograma, mostra imagem + etiqueta
                                 const img = document.createElement('img');
                                 img.src = k.pictoUrl;
                                 img.alt = k.pictoLabel || k.label;
@@ -2482,7 +2482,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
                             // Duplo-clique abre o seletor de pictogramas alternativos numa
                             // tecla que já tem imagem, ou a edição de texto inline nas
-                            // restantes - não se aplica a teclas de ação nem de predição.
+                            // restantes, não se aplica a teclas de ação nem de predição.
                             if (!k.isAction && !k.isPrediction && k.isPicto) {
                                 keyEl.title = 'Duplo-clique para escolher outra imagem';
                                 keyEl.style.cursor = 'pointer';
@@ -2605,7 +2605,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             regenBtn.textContent = '🔄 Gerar novamente';
             regenBtn.style.display = 'none';
             regenBtn.onclick = () => {
-                // Puramente local - as remoções já estão aplicadas em `sections`
+                // Puramente local, as remoções já estão aplicadas em `sections`
                 // (redraw() corre a cada remoção). Voltar a chamar o modelo aqui
                 // é arriscado: confunde-se com prompts contraditórios e por vezes
                 // devolve um teclado genérico em vez do que foi pedido.
@@ -2623,7 +2623,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             retryBtn.className = 'btn-retry';
             retryBtn.textContent = '✏️ Corrigir prompt';
             retryBtn.onclick = () => {
-                // Não remove o preview - fica visível como parte da conversa.
+                // Não remove o preview, fica visível como parte da conversa.
                 // A correção do prompt é enviada como nova mensagem, o novo
                 // preview aparece a seguir, como continuação natural.
                 input.value = originalDescription;
@@ -2788,7 +2788,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
         // Troca entre modo escuro (padrão) e modo claro. A escolha fica guardada
         // no localStorage e é reaplicada no carregamento seguinte pelo pequeno
-        // script no <head> - isso evita um "flash" do tema errado ao abrir.
+        // script no <head>, isso evita um "flash" do tema errado ao abrir.
         function syncThemeButton() {
             const btn = document.getElementById('theme-toggle');
             const isLight = document.documentElement.classList.contains('light-theme');
@@ -2800,7 +2800,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const isLight = document.documentElement.classList.toggle('light-theme');
             try {
                 localStorage.setItem('eugenioTheme', isLight ? 'light' : 'dark');
-            } catch (_) { /* localStorage indisponível - a escolha não persiste, mas continua a funcionar nesta sessão */ }
+            } catch (_) { /* localStorage indisponível, a escolha não persiste, mas continua a funcionar nesta sessão */ }
             syncThemeButton();
         }
 
@@ -2902,7 +2902,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             }
         }
 
-        // Reabrir um teclado já guardado no Eugénio, para continuar a editar -
+        // Reabrir um teclado já guardado no Eugénio, para continuar a editar 
         // usa /list_keyboards (nomes) e /load_keyboard (conteúdo). O .tec é
         // interpretado com parseTec() diretamente, sem passar por
         // buildKeyboard(): um ficheiro já aprovado e guardado já está bem
@@ -2973,23 +2973,23 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 msgGroup.appendChild(preview);
 
                 // Alimenta a memória exatamente como um turno normal já aprovado
-                // alimentaria - sem isto, o primeiro pedido a seguir a "Abrir"
+                // alimentaria, sem isto, o primeiro pedido a seguir a "Abrir"
                 // caía num ramo diferente no /keyboard (referência sintética de
                 // 2 mensagens em vez do histórico real), e o modelo respondia
                 // pior a pedidos de continuação nesse caso específico. Usa a
-                // versão saneada (sem TECLA_IMAGEM) - o modelo nunca deve ver
+                // versão saneada (sem TECLA_IMAGEM), o modelo nunca deve ver
                 // essa sintaxe, aqui ou em qualquer outro lugar.
                 //
                 // A frase sintética ("Aqui está um teclado de referência...")
                 // foi reformulada depois de um caso real onde pedir uma edição
                 // (adicionar um pictograma) a um teclado reaberto não teve
-                // nenhum efeito - o modelo devolveu o conteúdo inalterado. A
+                // nenhum efeito, o modelo devolveu o conteúdo inalterado. A
                 // frase anterior ("Usa este teclado como base") não tem
                 // exemplo nenhum no SYSTEM_PROMPT, e a hipótese é que um
                 // modelo pequeno pode interpretá-la como "preserva isto tal
                 // como está" em vez de "isto é o ponto de partida para
                 // continuares a editar". Não confirmado contra o modelo real
-                // (não há como testar isso fora do Ollama) - se o problema
+                // (não há como testar isso fora do Ollama), se o problema
                 // persistir mesmo com a frase nova, a causa é outra.
                 if (memoryOn) {
                     const sanitized = sanitizeTecTextForModel(data.content);
@@ -3007,12 +3007,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             }
         }
 
-        // Encadeamento de teclados ("Ligação a Teclado" no manual do Eugénio) -
+        // Encadeamento de teclados ("Ligação a Teclado" no manual do Eugénio) 
         // uma tecla que, ao ser premida no Eugénio, troca o teclado atual pelo
         // teclado referenciado. Confirmado com um .tec real criado à mão no
         // editor: a tecla é TECLA_NORMAL normal (não uma ação, sem <--->), com
         // o value a ser literalmente o NOME DO FICHEIRO do teclado de destino
-        // (ex. "00.tec") - exatamente o que /list_keyboards já devolve, por
+        // (ex. "00.tec") exatamente o que /list_keyboards já devolve, por
         // isso não foi preciso nenhum endpoint novo no backend.
         //
         // Interface: lista com checkbox (não um <select> de escolha única, como
@@ -3078,7 +3078,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 return { image: name, label: name, value: filename, isAction: false };
             });
 
-            // Se já há um preview em curso, acrescenta a esse - senão começa um
+            // Se já há um preview em curso, acrescenta a esse, senão começa um
             // teclado novo só com as teclas de ligação.
             let sections;
             if (currentPreviewSections) {
@@ -3107,13 +3107,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
 
 
-        // ══════════════════════════════════════════════════════════════════════
+        
         // EDIÇÕES ESTRUTURAIS LOCAIS - remover uma linha específica, inserir uma
         // tecla numa posição específica. São operações mecânicas sobre o preview
         // já mostrado, por isso são aplicadas diretamente aqui, sem chamar o
         // modelo - mais rápido e mais fiável do que pedir a um LLM pequeno para
         // "entender" posição e devolver o teclado inteiro outra vez.
-        // ══════════════════════════════════════════════════════════════════════
+        
 
         // Recalcula as linhas visuais tal como aparecem no preview (mesmo critério
         // de divisão usado em sectionsToTec e no redraw do preview).
@@ -3191,7 +3191,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         // Aceita singular e plural em todas as posições (artigo e substantivo),
-        // porque frases faladas naturalmente misturam as duas formas - inclusive
+        // porque frases faladas naturalmente misturam as duas formas, inclusive
         // combinações "incorretas" tipo "as letra P" (artigo plural, substantivo
         // singular), que apareceram em uso real.
         const INSERT_BETWEEN_RX = /(?:adicion|insir|inser|coloc|p[oõ]e)\w*\s+(?:um[a]?\s+|as?\s+|os?\s+)?(.+?)\s+entre\s+(?:as?\s+)?(?:letras?\s+)?(\S+)\s+e\s+(?:as?\s+)?(?:letras?\s+)?(\S+)/i;
@@ -3222,17 +3222,17 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         // Remove a cláusula de pictogramas do texto antes de enviar ao modelo.
-        // O SYSTEM_PROMPT nunca ensinou o modelo sobre pictogramas/TECLA_IMAGEM -
+        // O SYSTEM_PROMPT nunca ensinou o modelo sobre pictogramas/TECLA_IMAGEM 
         // é uma funcionalidade inteiramente de pós-processamento, feita aqui no
         // frontend depois da resposta do modelo. Deixar "com pictogramas" no
         // pedido enviado ao modelo fazia-o tentar "representar" o pictograma à
         // sua maneira (normalmente duplicando a palavra com uma etiqueta um
         // pouco diferente, ex. "água" e "água pictograma"), o que gerava teclas
         // de texto duplicadas no preview. O modelo só precisa de gerar as
-        // palavras normais - o resto é feito depois, sem ele saber.
+        // palavras normais, o resto é feito depois, sem ele saber.
         //
         // Só remove a cláusula completa "com pictogramas"/"com imagens" no
-        // fim do pedido - propositadamente NÃO remove a palavra "pictograma"
+        // fim do pedido, propositadamente NÃO remove a palavra "pictograma"
         // sozinha em qualquer posição da frase (ex. "adiciona um pictograma
         // de X"), porque isso partia a gramática da frase a meio e confundia
         // ainda mais o modelo do que deixar a palavra lá.
@@ -3245,13 +3245,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 .trim();
         }
 
-        // O modelo nunca foi ensinado a sintaxe TECLA_IMAGEM - mandar isso na
+        // O modelo nunca foi ensinado a sintaxe TECLA_IMAGEM, mandar isso na
         // referência/histórico só confunde um modelo pequeno, que tenta
         // imitar o formato e se atrapalha (já vimos isto gerar tanto palavra
         // duplicada como teclas inteiras a desaparecer numa ronda de
         // refinamento). Por isso, sempre que se manda uma referência ou
         // histórico ao modelo, qualquer tecla com pictograma vira uma tecla de
-        // texto normal com a mesma palavra - sem nenhuma menção a
+        // texto normal com a mesma palavra, sem nenhuma menção a
         // TECLA_IMAGEM. A promoção real a pictograma acontece sempre depois,
         // já do lado de cá, nunca é o modelo que a gera.
         function demotePictoKeysForModel(sections) {
@@ -3271,7 +3271,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         // Repete a chamada uma vez se falhar por erro de rede (timeout, soluço
-        // pontual) antes de desistir de vez - o loop de pictogramas faz várias
+        // pontual) antes de desistir de vez, o loop de pictogramas faz várias
         // chamadas seguidas ao ARASAAC, e uma falha isolada não devia custar o
         // pictograma inteiro de uma palavra.
         async function fetchJsonRetry(url, options, attempts = 2) {
@@ -3302,7 +3302,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // "predição de pictograma"/"predição de frase com pictogramas" também
             // contêm a palavra "pictograma", mas são um pedido da FUNCIONALIDADE DE
             // PREDIÇÃO, não um pedido para promover o resto do teclado a pictogramas
-            // - sem esta limpeza, pedir só "predição de pictograma" fazia o sistema
+            // sem esta limpeza, pedir só "predição de pictograma" fazia o sistema
             // tentar promover TUDO no teclado (incluindo letras) a pictograma.
             const normForPictoCheck = normalizeText(message)
                 .replace(/predi[cç][aã]o(?:\s+de)?\s+frases?(?:\s+\w+){0,2}?\s+com\s+pictogramas?/g, '')
@@ -3316,7 +3316,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // PALAVRA ao ser premida (Escrita de Texto, no manual do Eugénio). Só
             // se o pedido usar um verbo explícito ("escrever"/"inserir" + "imagem"/
             // "pictograma") é que passa a escrever a PRÓPRIA IMAGEM em vez da
-            // palavra (Escrita de Pictograma) - confirmado num .tec real testado
+            // palavra (Escrita de Pictograma), confirmado num .tec real testado
             // pelo Pedro no Eugénio. Exige o verbo de propósito, para nunca
             // confundir com "com pictogramas" sozinho, que já significa o padrão
             // atual e está consolidado no fluxo de trabalho.
@@ -3384,13 +3384,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 }
 
                 // Reforço no próprio pedido (não só no SYSTEM_PROMPT) de que é para
-                // manter o que já existe - um modelo pequeno a 3B nem sempre segue
+                // manter o que já existe um modelo pequeno a 3B nem sempre segue
                 // bem uma regra geral do system prompt sozinha, isto ajuda a
                 // consistência turno a turno. Só se aplica quando há de facto algo
                 // para preservar (primeiro pedido da conversa fica como está).
                 //
                 // O pedido de verdade vem PRIMEIRO na frase, "mantém o resto" fica
-                // como cláusula a seguir - não o contrário. Versão anterior
+                // como cláusula a seguir, não o contrário. Versão anterior
                 // ("Mantém todas as teclas do teclado atual e faz isto: X") começava
                 // pela instrução de preservar tudo, e só depois vinha o pedido novo;
                 // suspeita-se (não confirmado, sem como testar contra o modelo real)
@@ -3413,7 +3413,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 if (!res.ok) {
                     // Sem isto, um erro 500 (ex. Ollama caiu a meio) tinha o corpo
                     // (uma mensagem de erro em JSON, não um .tec) interpretado como
-                    // se fosse um teclado válido - parseTec() não reconhece nenhuma
+                    // se fosse um teclado válido, parseTec() não reconhece nenhuma
                     // linha, e o resultado era um teclado vazio sem explicação
                     // nenhuma do que correu mal.
                     let detail = '';
@@ -3449,14 +3449,14 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 }
                 dedupThematicDuplicates(sections);
 
-                // ── Pictogramas ───
+                // Pictogramas 
                 // Se o utilizador pediu pictogramas, tenta enriquecer cada tecla temática
                 // com a imagem ARASAAC correspondente, descarregando o BMP para o Eugénio.
                 // wantPictos já foi calculado no início da função, antes de limpar a
                 // descrição enviada ao modelo.
                 if (wantPictos) {
                     // Conta primeiro quantas teclas realmente precisam de busca, para
-                    // o contador refletir o total certo desde a primeira mensagem -
+                    // o contador refletir o total certo desde a primeira mensagem 
                     // sem isto, "0/0" apareceria por uma fração de segundo antes do
                     // total verdadeiro ser conhecido.
                     const pictoTargets = [];
@@ -3515,8 +3515,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     addSystemMessage('⚠️ Operação cancelada.');
                 } else {
                     // Distingue os dois casos reais já vistos na prática: o servidor
-                    // (uvicorn) nem sequer responde - normalmente porque o
-                    // "INICIAR.bat" não foi corrido, ou fechou - vs. o servidor
+                    // (uvicorn) nem sequer responde, normalmente porque o
+                    // "INICIAR.bat" não foi corrido, ou fechou vs. o servidor
                     // responde mas com erro (o caso mais comum é o Ollama ter
                     // caído a meio, ex. falta de VRAM, driver, etc). TypeError é o
                     // que o fetch() lança quando não consegue sequer contactar o

@@ -18,8 +18,8 @@ chat.html  ->  FastAPI (main.py)  ->  smolagents  ->  Qwen2.5 (HuggingFace)
 ```
 chat_api/
 ├── main.py              # Servidor FastAPI - expoe /chat, /alfred e /keyboard
-├── agent.py             # Agente simples (DuckDuckGo + fuso horario)
-├── alfred.py            # Agente Alfred (RAG + clima + noticias + HuggingFace Hub)
+├── agent.py              # Agente simples (DuckDuckGo + fuso horario)
+├── alfred.py              # Agente Alfred (RAG + clima + noticias + HuggingFace Hub)
 ├── keyboard_agent.py    # Gerador de teclados .tec com IA
 └── chat.html            # Interface do usuario
 ```
@@ -358,7 +358,7 @@ O objetivo e permitir que terapeutas e educadores criem teclados personalizados 
 
 Para alem da versao principal, o projeto inclui uma versao que funciona **completamente sem internet**, sem necessidade de conta no HuggingFace nem de token de acesso.
 
-Esta versao foi desenvolvida especificamente para o modo **Teclado AAC**, substituindo o modelo remoto por **qwen2.5-coder:3b** a correr localmente atraves do **Ollama**.
+Esta versao foi desenvolvida especificamente para o modo **Teclado AAC**, substituindo o modelo remoto por **qwen2.5-coder:3b** a correr localmente atraves do **Ollama**. Deixou de ser só uma alternativa offline e passou a ser a versao que efetivamente sustenta a dissertacao - todo o desenvolvimento recente aconteceu aqui.
 
 ---
 
@@ -372,17 +372,19 @@ chat.html  ->  FastAPI (main.py)  ->  smolagents/LiteLLM  ->  Ollama (qwen2.5-co
 A geracao usa duas camadas em vez de confiar cegamente no modelo:
 
 - **Camada probabilistica (LLM):** o modelo gera uma proposta de `.tec` a partir do `SYSTEM_PROMPT` e da descricao do utilizador
-- **Camada deterministica (`buildKeyboard()`):** para conjuntos fechados (digitos 0-9, alfabeto A-Z, acentos PT-PT, simbolos especiais), ignora o output do modelo e usa listas canonicas fixas. Para palavras tematicas livres, usa o output do modelo com filtragem de ruido
+- **Camada deterministica (`buildKeyboard()`):** para conjuntos fechados (digitos 0-9, alfabeto A-Z, acentos PT-PT, simbolos especiais, acoes do sistema, teclado numerico, teclas de funcao, pictogramas, teclas de predicao, teclas de ligacao entre teclados), ignora o output do modelo e reconstroi a versao correta a partir de regras fixas. Para palavras tematicas livres, usa o output do modelo com filtragem de ruido
 
-Isto existe porque um modelo de 3B parametros e inconsistente em conjuntos fechados: duplica teclas, omite letras, gera acentos de outras linguas. A camada deterministica resolve isso sem fine-tuning.
+Isto existe porque um modelo de 3B parametros e inconsistente em conjuntos fechados: duplica teclas, omite letras, gera acentos de outras linguas, e por vezes ate reproduz pedacos dos proprios exemplos do `SYSTEM_PROMPT` no resultado (ja aconteceu com digitos e com simbolos). A camada deterministica resolve isso sem fine-tuning - boa parte do trabalho de desenvolvimento desta versao foi precisamente encontrar e fechar esse tipo de fuga, um bug de cada vez, sempre testado contra o Eugenio real antes de considerar resolvido.
 
 ### Arquivos principais
 
 ```
 chat_api_llama/
-├── main.py              # Servidor FastAPI - 6 endpoints
-├── keyboard_agent.py    # SYSTEM_PROMPT + chamada ao Ollama via smolagents/LiteLLM
-└── chat.html            # Interface completa num unico ficheiro (HTML + CSS + JS)
+├── main.py                   # Servidor FastAPI - endpoints de teclado, pictograma e diagnostico
+├── keyboard_agent.py         # SYSTEM_PROMPT + chamada ao Ollama via smolagents/LiteLLM
+├── chat.html                 # Interface completa num unico ficheiro (HTML + CSS + JS)
+├── seed_offline_pictos.py    # Prepara o cache local de pictogramas para uso sem internet
+└── offline_pictos/           # Cache de imagens ja descarregadas do ARASAAC
 ```
 
 ---
@@ -392,10 +394,11 @@ chat_api_llama/
 | | `chat_api` (online) | `chat_api_llama` (offline) |
 |---|---|---|
 | Modelo LLM | Qwen2.5-Coder-32B (HuggingFace) | qwen2.5-coder:3b (local via Ollama) |
-| Ligacao a internet | Obrigatoria | Nao necessaria |
+| Ligacao a internet | Obrigatoria | Nao necessaria (exceto pictogramas novos) |
 | Token HuggingFace | Obrigatorio | Nao necessario |
 | Modos disponiveis | Simple, Alfred, Teclado | Apenas Teclado AAC |
 | Classe do modelo | `InferenceClientModel` | `LiteLLMModel` |
+| Resultado do pedido | Download de ficheiro | Preview editavel, grava direto na pasta do Eugenio |
 | Latencia | 10-120s (depende da rede) | Depende do hardware local |
 
 A principal mudanca tecnica e a substituicao do `InferenceClientModel` pelo `LiteLLMModel`, que serve de ponte entre o smolagents e o Ollama:
@@ -438,7 +441,8 @@ ollama pull qwen2.5-coder:3b
 **3. Instalar dependencias Python**
 
 ```bash
-pip install fastapi uvicorn smolagents pytz litellm Pillow
+cd chat_api_llama
+pip install -r requirements.txt
 ```
 
 > `Pillow` e necessario para teclados com pictogramas (conversao PNG para BMP). Sem ele o resto funciona normalmente.
@@ -446,13 +450,14 @@ pip install fastapi uvicorn smolagents pytz litellm Pillow
 **4. Iniciar o servidor**
 
 ```bash
-cd chat_api_llama
 uvicorn main:app --reload --port 8000
 ```
 
 **5. Abrir o chat**
 
 Abra o ficheiro `chat.html` da pasta `chat_api_llama` diretamente no navegador (duplo clique).
+
+> Existe tambem um pacote `.zip` separado, com `SETUP.bat`/`INICIAR.bat` e deteção automatica da pasta do Eugenio, pensado para instalar numa maquina diferente sem repetir manualmente todos estes passos. Fica fora do repositorio de proposito, ja que tem ficheiros que so fazem sentido numa distribuicao fechada para terceiros.
 
 ---
 
@@ -466,19 +471,19 @@ quero um teclado com os numeros de 0 a 9 e um botao de apagar
 
 #### 2. O frontend envia para o backend
 
-O `chat.html` envia a descricao para `/keyboard` com o historico da conversa (se a memoria estiver ligada) e o estado atual do preview (se ja existe um teclado em curso).
+O `chat.html` envia a descricao para `/keyboard` com o historico da conversa (a memoria fica sempre ativa) e o estado atual do preview (se ja existe um teclado em curso, incluindo edicoes manuais do utilizador).
 
 #### 3. O backend monta o prompt para o modelo
 
-O `keyboard_agent.py` constroi a lista de mensagens `[system, ...historico, user_atual]` e chama o modelo via Ollama. O `SYSTEM_PROMPT` (~160 linhas) ensina o formato `.tec`, as regras de acentuacao PT-PT, a distincao entre teclas normais e botoes de acao, e como representar caracteres especiais e pictogramas.
+O `keyboard_agent.py` constroi a lista de mensagens `[system, ...historico, user_atual]` e chama o modelo via Ollama. O `SYSTEM_PROMPT` ensina o formato `.tec`, as regras de acentuacao PT-PT, a distincao entre teclas normais e botoes de acao (incluindo todo o conjunto expandido: Home, End, Insert, Delete, Page Up/Down, Alt, Ctrl, F1-F12, teclado numerico Num0-Num9), e como representar caracteres especiais, predicao e pictogramas.
 
 #### 4. O modelo gera o ficheiro
 
-O `qwen2.5-coder:3b` le os exemplos e gera um novo `.tec`. Nao foi treinado especificamente para o Eugenio - aprende o formato pelo exemplo dado no prompt (few-shot learning). `temperature=0.0` para maximizar o determinismo.
+O `qwen2.5-coder:3b` le os exemplos e gera um novo `.tec`. Nao foi treinado especificamente para o Eugenio, aprende o formato pelo exemplo dado no prompt (few-shot learning). `temperature=0.0` para maximizar o determinismo.
 
 #### 5. O frontend filtra e reconstroi
 
-O `.tec` gerado passa por `parseTec()` e `buildKeyboard()`. Para conjuntos fechados (digitos, alfabeto, acentos), o frontend ignora o output do modelo e usa listas canonicas. Para palavras tematicas, usa o que o modelo gerou com filtragem de ruido.
+O `.tec` gerado passa por `parseTec()` e `buildKeyboard()`. Para conjuntos fechados (digitos, alfabeto, acentos, simbolos, acoes do sistema, teclado numerico, teclas de funcao), o frontend ignora o output do modelo e usa listas canonicas ou deteta o pedido diretamente na descricao. Para palavras tematicas, usa o que o modelo gerou com filtragem de ruido, incluindo filtros para vazamentos de conteudo ja identificados durante o desenvolvimento.
 
 #### 6. O utilizador reve e aprova
 
@@ -486,16 +491,60 @@ O preview aparece no chat com as teclas geradas. E possivel editar, remover ou a
 
 ---
 
+### Acoes do sistema suportadas
+
+Alem do conjunto classico (espaco, apagar, enter, tabulacao, capslock, shift, as quatro setas, sintetizar palavra/frase/tudo, limpar editor, enviar para app externa, sair), o sistema reconhece:
+
+| Grupo | Teclas | Observacao |
+|---|---|---|
+| Edicao | Home, End, Insert, Delete | Reconhecidas pelo nome em portugues ou ingles |
+| Navegacao de pagina | Page Up, Page Down | Assumem internamente o comando das setas cima/baixo, exigencia do proprio formato do Eugenio |
+| Modificadoras | Alt, Ctrl | Sem efeito visivel sozinhas, pensadas para atalhos do sistema operativo |
+| Funcao | F1 a F12 | Aceita pedido individual ou por intervalo ("de F1 ate F12") |
+| Teclado numerico | Num0 a Num9 | So geradas com pedido explicito a essa designacao, diferente de um digito normal mesmo que pedidos na mesma frase |
+| Predicao | Mostrar mais predicoes | Acrescenta acesso a sugestoes alem da primeira lista |
+
+---
+
+### Pictogramas
+
+Pedindo pictogramas para uma lista de palavras, cada uma passa a mostrar a imagem correspondente na tecla, buscada automaticamente no repositorio **ARASAAC**.
+
+- **Categorizacao automatica:** cada pictograma cai numa categoria tematica, refletida tambem na organizacao das imagens guardadas e visivel como um selo no canto da tecla no preview
+- **Progresso em tempo real:** uma mensagem acompanha quantos pictogramas ja foram encontrados enquanto a busca decorre
+- **Selecao alternativa:** duplo-clique numa tecla com pictograma abre um seletor com outras opcoes do mesmo repositorio
+- **Cache offline:** um conjunto de pictogramas de uso frequente fica guardado localmente, continuando acessivel sem internet
+- **Escrita de imagem:** por predefinicao a tecla mostra a imagem mas escreve a palavra ao ser premida no Eugenio; pedindo explicitamente ("que escrevam a imagem em vez da palavra"), a tecla passa a inserir a propria imagem no editor de mensagens
+- **Predicao com pictograma:** "predicao de pictograma" e "predicao de frase com pictogramas" geram as respetivas teclas de sugestao com apoio visual
+
+---
+
+### Encadeamento de teclados
+
+O Eugenio permite que uma tecla troque o teclado em ecra por outro ja existente, em vez de escrever texto ou executar uma acao - util para montar um menu de navegacao entre varios teclados tematicos.
+
+O botao **Encadear**, no cabecalho da interface, automatiza esta configuracao: apresenta a lista de teclados ja guardados, deixa selecionar varios de uma vez, e gera uma tecla de ligacao para cada um, com o nome do teclado de destino como texto.
+
+---
+
 ### Funcionalidades da interface
 
 | Funcionalidade | Descricao |
 |---|---|
-| Sidebar de conversas | Historico estilo ChatGPT com memoria independente por conversa |
+| Sidebar de conversas | Historico com memoria independente por conversa |
 | Refinamento por ronda | "adicione um botao de apagar" preserva todo o teclado anterior |
 | Remocao via texto | "remova o numero 0", "remova os acentos", "sem o simbolo @" |
 | Edicao inline | Duplo-clique numa tecla no preview para editar |
 | Adicao inline | Botao `+` no fim de cada linha do preview |
-| Pictogramas ARASAAC | "quero um teclado de pictogramas com comer, beber, dormir" |
+| Predicao de palavra e frase | Com ou sem apoio de pictograma |
+| Pictogramas ARASAAC | Busca, categorizacao, seletor alternativo, cache offline |
+| Escrita de imagem | Tecla insere a propria imagem em vez da palavra, mediante pedido |
+| Encadeamento de teclados | Gera teclas de ligacao entre teclados ja guardados |
+| Guardar e abrir | Grava direto na pasta do Eugenio, reabre qualquer teclado guardado para continuar a editar |
+| Teclado de referencia | Carrega um `.tec` feito manualmente no Eugenio como ponto de partida |
+| Erro amigavel | Distingue falha de rede de falha do motor do modelo, com botao de tentar de novo |
+| Tema claro/escuro | Preferencia guardada entre sessoes |
+| Painel de ajuda | Atalhos para os pedidos de acao mais comuns |
 | Memoria por conversa | Cada conversa guarda o seu proprio estado ao sair e restaura ao voltar |
 
 ---
@@ -506,10 +555,21 @@ O preview aparece no chat com as teclas geradas. E possivel editar, remover ou a
 |---|---|---|
 | `POST` | `/keyboard` | Gera `.tec` a partir da descricao e historico |
 | `POST` | `/save_keyboard` | Grava `.tec` na pasta do Eugenio |
-| `GET` | `/pictogram?q=` | Proxy ARASAAC - devolve ID e URL do pictograma |
-| `POST` | `/save_pictogram` | Descarrega PNG do ARASAAC, converte para BMP, guarda em `CAT_IMG_pic\` |
 | `GET` | `/list_keyboards` | Lista `.tec` existentes na pasta do Eugenio |
-| `GET` | `/health` | Estado do servidor |
+| `GET` | `/load_keyboard` | Devolve o conteudo de um `.tec` ja guardado, para reabrir |
+| `GET` | `/pictogram?q=` | Proxy ARASAAC - devolve ID e URL do pictograma |
+| `POST` | `/save_pictogram` | Descarrega PNG do ARASAAC (ou usa o cache offline), converte para BMP, guarda em `CAT_IMG_pic\` |
+| `GET` | `/health` | Estado do servidor - confirma Pillow, pasta do Eugenio encontrada, pictogramas em cache |
+
+---
+
+### Limitacoes conhecidas
+
+Tres saidas do formato `.tec` ainda nao sao geradas automaticamente, exigindo configuracao manual no proprio Eugenio: apagar palavra ou frase inteira de uma so vez, sequencias de teclas para atalhos de outras aplicacoes, execucao de programas externos.
+
+A lacuna mais significativa sao os **grupos de varrimento**, usados por quem acede ao Eugenio atraves de um interruptor unico em vez de toque direto no ecra. Ainda nao sao configurados automaticamente pelo chatEugenio.
+
+Por correr localmente com recursos limitados, o modelo pode ocasionalmente interpretar mal um pedido pouco habitual, sobretudo em conversas longas ou pedidos com varias condicoes ao mesmo tempo. O botao "Corrigir prompt" no preview permite reformular sem perder o trabalho ja feito.
 
 ---
 
