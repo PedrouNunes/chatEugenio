@@ -457,7 +457,51 @@ uvicorn main:app --reload --port 8000
 
 Abra o ficheiro `chat.html` da pasta `chat_api_llama` diretamente no navegador (duplo clique).
 
-> Existe tambem um pacote `.zip` separado, com `SETUP.bat`/`INICIAR.bat` e deteção automatica da pasta do Eugenio, pensado para instalar numa maquina diferente sem repetir manualmente todos estes passos. Fica fora do repositorio de proposito, ja que tem ficheiros que so fazem sentido numa distribuicao fechada para terceiros.
+> Existe também um pacote `.zip` já pronto (`chatEugenio.zip`, na raiz deste repositório) com tudo o que falta para correr numa máquina diferente, sem repetir manualmente estes passos. Ver a secção seguinte.
+
+---
+
+### Usar o pacote pronto (`chatEugenio.zip`)
+
+Para quem só quer usar o chat, sem mexer em código nem seguir os passos de instalação um a um, este pacote trata de quase tudo sozinho. Pensado para instalar numa máquina que não seja a de desenvolvimento - por exemplo, a de um colega ou terapeuta que só vai usar a ferramenta, não editá-la.
+
+**Requisitos antes de começar:**
+- Windows
+- [Python 3.10+](https://www.python.org/downloads/) instalado, com a opção **"Add Python to PATH"** marcada durante a instalação
+- [Ollama](https://ollama.com) instalado
+- Internet disponível só na primeira vez (para descarregar as dependências e o modelo; depois disso, o uso do dia a dia não precisa)
+
+**Passo a passo:**
+
+1. Descarregar `chatEugenio.zip` deste repositório.
+2. Extrair para uma pasta qualquer no computador (**não correr de dentro do próprio `.zip`** - tem de estar extraído primeiro; o `SETUP.bat` deteta e avisa se isto acontecer).
+3. Abrir a pasta `chatEugenio` extraída e fazer duplo clique em **`SETUP.bat`**.
+4. Esperar o `SETUP.bat` terminar os 8 passos: confirma o Python, confirma o Ollama, cria o ambiente virtual, instala as dependências, descarrega o modelo `qwen2.5-coder:3b` se ainda não existir (cerca de 1,9 GB), deteta a pasta do Eugénio no computador, prepara o cache offline de pictogramas, e cria um atalho no Ambiente de Trabalho. Corre-se **uma vez só**; a primeira execução demora mais, sobretudo o download do modelo.
+5. A partir daí, basta usar o atalho **"Eugénio"** criado no Ambiente de Trabalho (ou o `INICIAR.bat` diretamente dentro da pasta) sempre que quiser abrir o chat.
+
+**Se a pasta do Eugénio não for encontrada automaticamente:**
+
+O `SETUP.bat` tenta localizar sozinho onde o Eugénio guarda os teclados (caminho padrão do Windows, com pesquisa de recurso caso não esteja aí). Se mesmo assim não encontrar:
+
+- O chat continua a funcionar normalmente para tudo o resto.
+- O botão **"✅ Aprovado - Guardar no Eugénio"** não vai conseguir gravar - usar o botão **"⬇️ Descarregar .tec"** ao lado, que descarrega o ficheiro para colar manualmente na pasta certa.
+- Ou criar um ficheiro `eugenio_path.txt` dentro de `chat_api_llama/`, com o caminho completo da pasta escrito lá dentro, e correr o `SETUP.bat` outra vez.
+
+**O que o pacote tem, que não está no resto do repositório:**
+
+```
+chatEugenio/
+├── SETUP.bat              # Instalação automática, correr uma vez
+├── INICIAR.bat             # Arranque do dia a dia
+├── criar_atalho.ps1        # Usado pelo SETUP.bat para criar o atalho
+└── chat_api_llama/
+    ├── eugenio_paths.py     # Deteção automática da pasta do Eugénio
+    ├── logo.ico              # Ícone do atalho
+    ├── Logo/logo.png
+    └── offline_pictos/       # Cache de pictogramas já descarregados, para funcionar sem internet desde o início
+```
+
+O `chat.html` deste pacote também tem um botão extra, **"⬇️ Descarregar .tec"**, ao lado do "Aprovado - Guardar no Eugénio" - pensado justamente para o caso de a deteção automática da pasta falhar numa máquina desconhecida.
 
 ---
 
