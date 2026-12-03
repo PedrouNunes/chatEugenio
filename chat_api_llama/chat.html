@@ -1228,18 +1228,19 @@
                 <div class="message-group agent">
                     <div class="message-label">⌨️ Eugénio</div>
                     <div class="bubble">
-Olá! Descreve o teclado que queres criar.
+                        Olá! Descreve o teclado que queres criar.
 
-Exemplo:
-    "Quero um teclado com as vogais A E I O U e um botão de apagar."
+                        Exemplo:
+                        "Quero um teclado com as vogais A E I O U e um botão de apagar."
 
-Com a memória ligada podes refinar o teclado nas mensagens seguintes:
-    "Adiciona também um botão de espaço"
+                        Com a memória ligada podes refinar o teclado nas mensagens seguintes:
+                        "Adiciona também um botão de espaço"
 
-No preview podes remover teclas que não pediste e só depois clicas <strong>Aprovado</strong>
-para gerar o .tec, ou <strong>Guardar no Eugénio</strong> para guardar directamente na aplicação.
+                        No preview podes remover teclas que não pediste e só depois clicas <strong>Aprovado</strong>
+                        para gerar o .tec, ou <strong>Guardar no Eugénio</strong> para guardar directamente na
+                        aplicação.
 
-O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
+                        O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 </div>
             </div>
 
@@ -1484,6 +1485,10 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
         function normalizeText(s) {
             return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        }
+
+        function keyIdentity(s) {
+            return (s || '').normalize('NFC').toLocaleLowerCase('pt-PT');
         }
 
         const DIGITS_CANON = '0123456789'.split('');
@@ -2095,7 +2100,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             });
             const otherById = new Map();
             for (const k of othersCandidates) {
-                const id = normalizeText(`${k.value || ''}|${k.label || ''}`);
+                const id = keyIdentity(`${k.value || ''}|${k.label || ''}`);
                 const existing = otherById.get(id);
                 if (!existing || (k.isPicto && !existing.isPicto)) {
                     otherById.set(id, k);
@@ -2148,7 +2153,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 const byId = new Map();
                 for (const k of section.keys) {
                     if (k.isAction || k.isPrediction) continue;
-                    const id = normalizeText(k.value || k.image || '');
+                    const id = keyIdentity(k.value || k.image || '');
                     const existing = byId.get(id);
                     if (!existing || (k.label || '').length < (existing.label || '').length) {
                         byId.set(id, k);
@@ -3107,13 +3112,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
 
 
-        
+
         // EDIÇÕES ESTRUTURAIS LOCAIS - remover uma linha específica, inserir uma
         // tecla numa posição específica. São operações mecânicas sobre o preview
         // já mostrado, por isso são aplicadas diretamente aqui, sem chamar o
         // modelo - mais rápido e mais fiável do que pedir a um LLM pequeno para
         // "entender" posição e devolver o teclado inteiro outra vez.
-        
+
 
         // Recalcula as linhas visuais tal como aparecem no preview (mesmo critério
         // de divisão usado em sectionsToTec e no redraw do preview).
@@ -3165,18 +3170,21 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         // Procura uma tecla pelo texto que a identifica (imagem, valor, etiqueta, ou
-        // etiqueta do pictograma), sem distinguir maiúsculas/minúsculas nem acentos.
+        // etiqueta do pictograma), sem distinguir maiúsculas/minúsculas.
         function findKeyRef(sections, ref) {
-            const normRef = normalizeText(ref);
-            for (const section of sections) {
-                for (let i = 0; i < section.keys.length; i++) {
-                    const k = section.keys[i];
-                    if (k.isPrediction) continue;
-                    const candidates = [k.image, k.value, k.label, k.pictoLabel].filter(Boolean).map(normalizeText);
-                    if (candidates.includes(normRef)) return { section, index: i };
+            const matchWith = fold => {
+                const target = fold(ref);
+                for (const section of sections) {
+                    for (let i = 0; i < section.keys.length; i++) {
+                        const k = section.keys[i];
+                        if (k.isPrediction) continue;
+                        const candidates = [k.image, k.value, k.label, k.pictoLabel].filter(Boolean).map(fold);
+                        if (candidates.includes(target)) return { section, index: i };
+                    }
                 }
-            }
-            return null;
+                return null;
+            };
+            return matchWith(keyIdentity) || matchWith(normalizeText);
         }
 
         function cleanInsertedContent(raw) {
