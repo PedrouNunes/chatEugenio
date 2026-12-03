@@ -1599,6 +1599,12 @@
             return { image, value, label, isAction };
         }
 
+        function stripNameClause(text) {
+            return text.replace(/\b(?:com\s+(?:o\s+)?(?:nome|t[ií]tulo)|chamad[oa]|intitulad[oa])\s+(?:["“«][^"”»]*["”»]|(?:(?!(?:com|e|que|para|onde|contendo|incluindo|sem)\b)[^\s,;.]+\s*){1,3})/gi, ' ');
+        }
+
+        const LETTER_LIST_RX = /\b[A-Z](?:(?:\s*,\s*|\s+e\s+|\s+)[A-Z]\b)+/;
+
         // Constrói o teclado a partir de palavras-chave do pedido, em vez de confiar
         // cegamente no que o modelo gerou. Para categorias bem definidas (dígitos,
         // alfabeto, acentos PT-PT) o resultado é sempre o mesmo, independentemente
@@ -1606,6 +1612,11 @@
         // idênticos e elimina teclas duplicadas ou não pedidas.
         function buildKeyboard(llmSections, description, prevWants = {}, prevSections = null) {
             const norm = normalizeText(description);
+            const letterList = description.match(LETTER_LIST_RX);
+            const normCat = normalizeText(stripNameClause(description)).replace(letterList ? /\bteclado\s+alfabeto\b/ : /$^/, 'teclado');
+            const prevKeys = prevSections ? prevSections.flatMap(s => s.keys).filter(k => !k.isPicto) : [];
+            const prevLetterKeys = prevKeys.filter(k => !k.isPrediction && !k.isAction && /^[A-Za-z]$/.test(k.image || '') && /^[A-Za-z]$/.test(k.value || ''));
+            const prevPred = t => prevKeys.filter(k => k.isPrediction === t).length;
 
             // Deteção de remoção de categorias inteiras 
             // "remova os números", "sem acentos", "retire os caracteres especiais", etc.
@@ -1626,13 +1637,13 @@
             const removeSpecials = REMOVE_RX.test(norm) && /caracteres?\s+especiais?|s[ií]mbolos?/.test(norm.slice(norm.search(REMOVE_RX))) && !SINGLE_SYMBOL_EXCL_RX.test(norm);
 
             //  Merge com prevWants (acumulação entre rondas) 
-            const wantFullDigits = !removeDigits && (!!prevWants.digits || /numeros?\s+de\s+0\s*a\s*9|\b0\s*a\s*9\b|todos os numeros/.test(norm));
-            const wantFullAlphabet = !removeAlphabet && (!!prevWants.alphabet || /alfabeto|ordem alfabetica|todas as letras/.test(norm));
-            const wantAccents = !removeAccents && (!!prevWants.accents || /acento|agudo|\bgrave\b|\btil\b|circunflexo|cedilha/.test(norm));
-            const wantSpecialChars = !removeSpecials && (!!prevWants.specials || /caracteres?\s+especiais?|simbolos?|pontuacao|ponto\s+e\s+virgula/.test(norm));
-            const wantSomeLetters = !removeAlphabet && (!!prevWants.someLetters || !!prevWants.alphabet || wantFullAlphabet
-                || /\bletra[s]?\b/.test(norm)
-                || /vogais?|consoantes?/.test(norm)
+            const wantFullDigits = !removeDigits && (!!prevWants.digits || /numeros?\s+de\s+0\s*a\s*9|\b0\s*a\s*9\b|todos os numeros/.test(normCat));
+            const wantFullAlphabet = !removeAlphabet && (!!prevWants.alphabet || /alfabeto|ordem alfabetica|todas as letras/.test(normCat));
+            const wantAccents = !removeAccents && (!!prevWants.accents || /acento|agudo|\bgrave\b|\btil\b|circunflexo|cedilha/.test(normCat));
+            const wantSpecialChars = !removeSpecials && (!!prevWants.specials || /caracteres?\s+especiais?|simbolos?|pontuacao|ponto\s+e\s+virgula/.test(normCat));
+            const wantSomeLetters = !removeAlphabet && (!!prevWants.someLetters || !!prevWants.alphabet || wantFullAlphabet || prevLetterKeys.length > 0
+                || /\bletra[s]?\b/.test(normCat)
+                || /vogais?|consoantes?/.test(normCat)
                 || /\b[A-Z](?:\s*,\s*[A-Z])+\b/.test(description));
             const wantSomeAccents = !removeAccents && (!!prevWants.someAccents || wantAccents);
 
@@ -1665,14 +1676,14 @@
             const wordImagePredCountRx = /(\d+)\s*(?:pictogramas?\s+preditos?|previs(?:[aã]o|[oõ]es)\s+de\s+pictogramas?)/;
             const phraseImagePredCountRx = /(\d+)\s*(?:frases?(?:\s+\w+){0,2}?\s+preditas?(?:\s+\w+){0,2}?\s+com\s+pictogramas?|previs(?:[aã]o|[oõ]es)\s+de\s+frases?(?:\s+\w+){0,2}?\s+com\s+pictogramas?)/;
 
-            const wantWordImagePrediction = !removeWordImagePred && (!!prevWants.wordImagePrediction || WORD_IMAGE_PRED_RX.test(norm));
-            const wantPhraseImagePrediction = !removePhraseImagePred && (!!prevWants.phraseImagePrediction || PHRASE_IMAGE_PRED_RX.test(norm));
-            const wantWordPrediction = !removeWordPred && (!!prevWants.wordPrediction || WORD_PRED_RX.test(norm));
-            const wantPhrasePrediction = !removePhrasePred && !wantPhraseImagePrediction && (!!prevWants.phrasePrediction || PHRASE_PRED_RX.test(norm));
-            const wordPredictionCount = wantWordPrediction ? (extractCount(wordPredCountRx) || prevWants.wordPredictionCount || 4) : 0;
-            const phrasePredictionCount = wantPhrasePrediction ? (extractCount(phrasePredCountRx) || prevWants.phrasePredictionCount || 2) : 0;
-            const wordImagePredictionCount = wantWordImagePrediction ? (extractCount(wordImagePredCountRx) || prevWants.wordImagePredictionCount || 4) : 0;
-            const phraseImagePredictionCount = wantPhraseImagePrediction ? (extractCount(phraseImagePredCountRx) || prevWants.phraseImagePredictionCount || 2) : 0;
+            const wantWordImagePrediction = !removeWordImagePred && (!!prevWants.wordImagePrediction || prevPred('wordImage') > 0 || WORD_IMAGE_PRED_RX.test(norm));
+            const wantPhraseImagePrediction = !removePhraseImagePred && (!!prevWants.phraseImagePrediction || prevPred('phraseImage') > 0 || PHRASE_IMAGE_PRED_RX.test(norm));
+            const wantWordPrediction = !removeWordPred && (!!prevWants.wordPrediction || prevPred('word') > 0 || WORD_PRED_RX.test(norm));
+            const wantPhrasePrediction = !removePhrasePred && !wantPhraseImagePrediction && (!!prevWants.phrasePrediction || prevPred('phrase') > 0 || PHRASE_PRED_RX.test(norm));
+            const wordPredictionCount = wantWordPrediction ? (extractCount(wordPredCountRx) || prevPred('word') || prevWants.wordPredictionCount || 4) : 0;
+            const phrasePredictionCount = wantPhrasePrediction ? (extractCount(phrasePredCountRx) || prevPred('phrase') || prevWants.phrasePredictionCount || 2) : 0;
+            const wordImagePredictionCount = wantWordImagePrediction ? (extractCount(wordImagePredCountRx) || prevPred('wordImage') || prevWants.wordImagePredictionCount || 4) : 0;
+            const phraseImagePredictionCount = wantPhraseImagePrediction ? (extractCount(phraseImagePredCountRx) || prevPred('phraseImage') || prevWants.phraseImagePredictionCount || 2) : 0;
 
             // Deteção de exclusão de itens individuais 
             // "remova o número 0", "sem a letra A", "retire o símbolo @"
@@ -1776,6 +1787,22 @@
                 }
             }
 
+            let descLetters = description;
+            for (const [a, z] of [...findSwaps(description).spans].reverse()) descLetters = descLetters.slice(0, a) + ' ' + descLetters.slice(z);
+            const mentionedLetters = [
+                ...(descLetters.match(LETTER_LIST_RX) || [''])[0].matchAll(/\b[A-Z]\b/g),
+                ...descLetters.matchAll(/\b[Ll]etras?\s+([A-Z])\b/g),
+                ...descLetters.matchAll(/\b(?:o|a)\s+([A-Z])\b/g),
+            ].map(m => (m[1] || m[0]).toUpperCase());
+            const listedLetters = mentionedLetters.length && !REMOVE_RX.test(norm) && !/vogais?|consoantes?/.test(normCat)
+                ? [...new Set(mentionedLetters)]
+                : null;
+            const listedKeys = L => makeKey(L, L.toLowerCase(), L.toLowerCase());
+            if (listedLetters) listedLetters.forEach(L => excludedKeys.delete(L));
+            for (const m of description.matchAll(/(?:[Aa]dicion|[Aa]crescent|[Ii]nclu|[Cc]oloc|[Pp][oõ]e)\w*\s+(?:(?:a|o)\s+)?(letra\s+)?([A-Za-z])\b/g)) {
+                if (m[1] || m[2] === m[2].toUpperCase()) excludedKeys.delete(m[2].toUpperCase());
+            }
+
             let letters;
             if (wantFullAlphabet) {
                 letters = ALPHA_CANON.filter(L => !excludedKeys.has(L)).map(L => makeKey(L, L.toLowerCase(), L.toLowerCase()));
@@ -1784,21 +1811,23 @@
                     // Para conjuntos não-canónicos, usa prevSections como base e o modelo
                     // apenas para adicionar letras novas. Isto é necessário porque o modelo
                     // pequeno é inconsistente a manter letras específicas em pedidos de refinamento.
-                    const prevLetterSection = prevSections.find(s => s.name === 'letras');
-                    const baseKeys = prevLetterSection ? [...prevLetterSection.keys] : [];
+                    const baseKeys = [...prevLetterKeys];
                     const baseSet = new Set(baseKeys.map(k => k.image.toUpperCase()));
                     // Adiciona letras novas que o modelo introduziu e que não estavam na base
                     const seen = new Set([...baseSet]);
-                    const newFromModel = allKeys.filter(isLetterKey).filter(k => {
-                        const id = k.image.toUpperCase();
-                        return !baseSet.has(id) && !seen.has(id) && seen.add(id);
-                    });
+                    const mentionsLetters = /\bletras?\b|vogais?|consoantes?|alfabeto/.test(normCat);
+                    const newFromModel = listedLetters
+                        ? listedLetters.filter(L => !baseSet.has(L)).map(listedKeys)
+                        : !mentionsLetters ? [] : allKeys.filter(isLetterKey).filter(k => {
+                            const id = k.image.toUpperCase();
+                            return !baseSet.has(id) && !seen.has(id) && seen.add(id);
+                        });
                     // Junta base + novas, aplica exclusões
                     letters = [...baseKeys, ...newFromModel].filter(k => !excludedKeys.has(k.image.toUpperCase()));
                 } else {
                     // Primeira geração - sem preview anterior, confia no modelo
                     const seen = new Set();
-                    letters = allKeys.filter(isLetterKey).filter(k => {
+                    letters = listedLetters ? listedLetters.map(listedKeys) : allKeys.filter(isLetterKey).filter(k => {
                         const id = k.image.toUpperCase();
                         return !excludedKeys.has(id) && !seen.has(id) && seen.add(id);
                     });
@@ -1835,9 +1864,18 @@
                 // devolveu [ ] { } do nada, sem relação nenhuma com o pedido.
                 const seen = new Set();
                 symbolKeys = allKeys.filter(isSymbolKey)
-                    .filter(k => description.includes(k.value))
+                    .filter(k => description.replace(/[.!?]+\s*$/, '').includes(k.value))
                     .filter(k => !excludedKeys.has(k.value) && !seen.has(k.value) && seen.add(k.value));
             }
+
+            const carryOver = (current, pred, blocked) => {
+                const keep = prevKeys.filter(k => pred(k) && !blocked(k));
+                const seen = new Set(keep.map(k => keyIdentity(k.value)));
+                return [...keep, ...current.filter(k => !seen.has(keyIdentity(k.value)))];
+            };
+            if (!wantFullDigits && !removeDigits) digits = carryOver(digits, isDigitKey, k => excludedKeys.has(k.value));
+            if (!wantAccents && !removeAccents) accents = carryOver(accents, isAccentKey, k => excludedKeys.has((k.image || '').toUpperCase()));
+            if (!wantSpecialChars && !removeSpecials) symbolKeys = carryOver(symbolKeys, isSymbolKey, k => excludedKeys.has(k.value));
 
             // Verifica se uma ação está num contexto de remoção.
             // Frase composta: "remova o espaço e adicione capslock" - "remova" aparece antes de
@@ -1929,6 +1967,13 @@
                         }
                     }
                 }
+            }
+
+            for (const k of prevKeys) {
+                if (!k.isAction || activeActionValues.has(k.value) || removedActionValues.has(k.value)) continue;
+                if (!ACTION_VALUES_SET.has(k.value)) continue;
+                specials.push(k);
+                activeActionValues.add(k.value);
             }
 
             // Qualquer carácter acentuado que o modelo invente fora do alfabeto PT-PT
@@ -2067,7 +2112,7 @@
             // rebaixa a tecla a texto simples com essa palavra, em vez de a perder.
             const demotedFromAction = new Map();
             for (const k of allKeys) {
-                if (!(k.isAction && recognizedActionValues.has(k.value) && !requestedActionValues.has(k.value))) continue;
+                if (!(k.isAction && recognizedActionValues.has(k.value) && !requestedActionValues.has(k.value)) || removedActionValues.has(k.value)) continue;
                 const candidateWords = (k.label || '').split(/;;;| /).map(w => normalizeText(w)).filter(w => w.length >= 3);
                 const recovered = candidateWords.find(w => new RegExp(`\\b${w}\\b`).test(norm));
                 if (recovered) demotedFromAction.set(k, recovered);
@@ -3277,6 +3322,74 @@
             return { matched: true, ok: true };
         }
 
+        const SWAP_NOUN = '(?:(?:a|o)s?\\s+)?(?:(?:letra|tecla|palavra|s[ií]mbolo)s?\\s+)?';
+        const SWAP_PAIR_RX = new RegExp(`${SWAP_NOUN}([^,;.]+?)\\s+(?:pel[oa]s?|por)\\s+${SWAP_NOUN}([^,;.]+?)(?=\\s+e\\s+|\\s*[,;.]|\\s*$)`, 'y');
+        const SWAP_AND_RX = /\s+e\s+/y;
+
+        function findSwaps(message) {
+            const swaps = [];
+            const spans = [];
+            for (const verb of message.matchAll(/(?:troc|troqu|substitu)\w*\s+/gi)) {
+                let pos = verb.index + verb[0].length;
+                const start = verb.index;
+                for (; ;) {
+                    SWAP_PAIR_RX.lastIndex = pos;
+                    const m = SWAP_PAIR_RX.exec(message);
+                    if (!m) break;
+                    swaps.push({ from: m[1], to: m[2] });
+                    pos += m[0].length;
+                    SWAP_AND_RX.lastIndex = pos;
+                    const next = SWAP_AND_RX.exec(message);
+                    if (!next) break;
+                    SWAP_PAIR_RX.lastIndex = pos + next[0].length;
+                    if (!SWAP_PAIR_RX.exec(message)) break;
+                    pos += next[0].length;
+                }
+                if (pos > start + verb[0].length) spans.push([start, pos]);
+            }
+            return { swaps, spans };
+        }
+
+        function trySwapKeys(message) {
+            const { swaps, spans } = findSwaps(message);
+            if (!swaps.length || !currentPreviewSections) return { matched: false };
+            const unquote = t => t.trim().replace(/^["“«]|["”»]$/g, '');
+            const pairs = [];
+            for (const sw of swaps) {
+                const from = findKeyRef(currentPreviewSections, unquote(sw.from));
+                if (!from) return { matched: false };
+                pairs.push({ from, to: unquote(sw.to) });
+            }
+            for (const { from, to } of pairs) {
+                const old = from.section.keys[from.index];
+                const clash = findKeyRef(currentPreviewSections, to);
+                if (clash && clash.section.keys[clash.index] !== old) {
+                    return { matched: true, ok: false, reason: `Já existe uma tecla "${to}" no teclado atual.` };
+                }
+                let swapped;
+                if (/^[A-Za-z]$/.test(to) && /^[A-Za-z]$/.test(old.image || '')) {
+                    const upper = old.image === old.image.toUpperCase();
+                    swapped = makeKey(upper ? to.toUpperCase() : to.toLowerCase(), old.value === old.value.toUpperCase() ? to.toUpperCase() : to.toLowerCase(), old.label === old.label.toUpperCase() ? to.toUpperCase() : to.toLowerCase());
+                } else {
+                    swapped = buildLiteralOrActionKey(to);
+                }
+                from.section.keys[from.index] = swapped;
+                const excluded = new Set(currentWants.excludedKeys || []);
+                if (old.isAction) {
+                    currentWants.actionValues = (currentWants.actionValues || []).filter(v => v !== old.value);
+                } else if ((old.image || '').length === 1) {
+                    excluded.add(/^[a-z]$/i.test(old.image) ? old.image.toUpperCase() : old.image);
+                }
+                if (swapped.isAction) currentWants.actionValues = [...new Set([...(currentWants.actionValues || []), swapped.value])];
+                else if ((swapped.image || '').length === 1) excluded.delete(/^[a-z]$/i.test(swapped.image) ? swapped.image.toUpperCase() : swapped.image);
+                currentWants.excludedKeys = [...excluded];
+            }
+            let rest = message;
+            for (const [a, z] of [...spans].reverse()) rest = rest.slice(0, a) + ' ' + rest.slice(z);
+            rest = rest.replace(/\s+/g, ' ').trim().replace(/^(?:e|,|;)\s+/i, '').replace(/(?:\s+e)?[\s.,;!?]*$/i, '').trim();
+            return { matched: true, ok: true, rest: /^[\s.,;!?]*$/.test(rest) ? '' : rest };
+        }
+
         // Remove a cláusula de pictogramas do texto antes de enviar ao modelo.
         // O SYSTEM_PROMPT nunca ensinou o modelo sobre pictogramas/TECLA_IMAGEM 
         // é uma funcionalidade inteiramente de pós-processamento, feita aqui no
@@ -3345,11 +3458,30 @@
         }
 
         async function sendMessage() {
-            const message = input.value.trim();
+            let message = input.value.trim();
             if (!message) return;
 
             addMessage(message, 'user');
             input.value = '';
+
+            const swapResult = trySwapKeys(message);
+            if (swapResult.matched) {
+                if (!swapResult.ok) {
+                    addSystemMessage(`⚠️ ${swapResult.reason}`);
+                    scroll();
+                    saveCurrentConversation();
+                    return;
+                }
+                if (!swapResult.rest) {
+                    const msgGroup = addMessage('Tecla trocada. Revê as teclas abaixo e clica Aprovado.', 'agent', { memory: memoryOn });
+                    const preview = renderPreview(currentPreviewSections, msgGroup, message, 0);
+                    msgGroup.appendChild(preview);
+                    scroll();
+                    saveCurrentConversation();
+                    return;
+                }
+                message = swapResult.rest;
+            }
 
             // Calculado aqui, no início, porque é usado tanto para limpar a
             // descrição enviada ao modelo como mais abaixo para decidir se corre
