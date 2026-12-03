@@ -1491,6 +1491,17 @@
             return (s || '').normalize('NFC').toLocaleLowerCase('pt-PT');
         }
 
+        function sameKeyText(a, b) {
+            if (a === b) return true;
+            const plainA = normalizeText(a);
+            return plainA === normalizeText(b) && (a === plainA || b === plainA);
+        }
+
+        function findSameKey(map, id) {
+            for (const [other, key] of map) if (sameKeyText(other, id)) return [other, key];
+            return null;
+        }
+
         const DIGITS_CANON = '0123456789'.split('');
         const ALPHA_CANON = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
         const ACCENTS_CANON = ['Á', 'À', 'Â', 'Ã', 'É', 'Ê', 'Í', 'Ó', 'Ô', 'Õ', 'Ú', 'Ç'];
@@ -2101,9 +2112,9 @@
             const otherById = new Map();
             for (const k of othersCandidates) {
                 const id = keyIdentity(`${k.value || ''}|${k.label || ''}`);
-                const existing = otherById.get(id);
+                const [sameId, existing] = findSameKey(otherById, id) || [id, null];
                 if (!existing || (k.isPicto && !existing.isPicto)) {
-                    otherById.set(id, k);
+                    otherById.set(sameId, k);
                 }
             }
             const others = [...otherById.values()];
@@ -2154,14 +2165,50 @@
                 for (const k of section.keys) {
                     if (k.isAction || k.isPrediction) continue;
                     const id = keyIdentity(k.value || k.image || '');
-                    const existing = byId.get(id);
+                    const [sameId, existing] = findSameKey(byId, id) || [id, null];
                     if (!existing || (k.label || '').length < (existing.label || '').length) {
-                        byId.set(id, k);
+                        byId.set(sameId, k);
                     }
                 }
                 const keep = new Set(byId.values());
                 section.keys = section.keys.filter(k => k.isAction || k.isPrediction || keep.has(k));
             }
+        }
+
+        const tecEnc = s => String(s == null ? '' : s).replace(/ /g, ';;;');
+        const tecDec = s => String(s == null ? '' : s).replace(/;;;/g, ' ');
+
+        function normalFields(tokens) {
+            const tail = tokens.slice(-3);
+            const body = tokens.slice(0, -3);
+            if (tail.length === 3 && tail.every(t => /^-?\d+$/.test(t)) && body.length > 3 && body.length % 3 === 0) {
+                const n = body.length / 3;
+                return [0, 1, 2].map(i => body.slice(i * n, (i + 1) * n).join(';;;'));
+            }
+            return tokens.slice(0, 3);
+        }
+
+        function mergeSplitPhrases(sections, description) {
+            const parts = normalizeText(description).split(/\s*(?:,|;|\be\b)\s*/).map(p => p.trim()).filter(Boolean);
+            if (parts.length < 2) return sections;
+            const plain = k => k && !k.isAction && !k.isPrediction && !k.isPicto && k.image && k.image.length > 1 && !/\s/.test(k.image);
+            const lead = /(?:^|\s)(?:com|de|das|dos|teclas?|palavras?|teclado)$/;
+            for (const section of sections) {
+                for (let i = 0; i < section.keys.length - 1; i++) {
+                    for (const n of [3, 2]) {
+                        const group = section.keys.slice(i, i + n);
+                        if (group.length < n || !group.every(plain)) continue;
+                        const phrase = group.map(k => normalizeText(k.image)).join(' ');
+                        const found = parts.some(p => p === phrase
+                            || (p.endsWith(' ' + phrase) && lead.test(p.slice(0, p.length - phrase.length - 1))));
+                        if (!found) continue;
+                        const join = f => group.map(k => k[f]).join(' ');
+                        section.keys.splice(i, n, { ...group[0], image: join('image'), label: join('label'), value: join('value') });
+                        break;
+                    }
+                }
+            }
+            return sections;
         }
 
         function parseTec(text) {
@@ -2183,8 +2230,8 @@
                     const imgField = parts[2];
                     const colonIdx = imgField.indexOf(':');
                     const pictoPath = colonIdx >= 0 ? imgField.slice(0, colonIdx) : imgField;
-                    const pictoLabel = colonIdx >= 0 ? imgField.slice(colonIdx + 1) : (parts[4] || '');
-                    const value = parts[3] || pictoLabel;
+                    const pictoLabel = tecDec(colonIdx >= 0 ? imgField.slice(colonIdx + 1) : (parts[4] || ''));
+                    const value = tecDec(parts[3] || pictoLabel);
                     // Por omissão, o último campo é a palavra, mas se for igual ao
                     // caminho da imagem (repetido), significa que esta tecla escreve
                     // a PRÓPRIA IMAGEM ao ser premida, não a palavra (Escrita de
@@ -2237,9 +2284,10 @@
                     if (!current) continue;
                     const parts = line.split(' ');
                     if (parts.length < 5) continue;
-                    const image = parts[2];
-                    const label = (parts[3] || '').replace(/;;;/g, ' ');
-                    const value = (parts[4] || '');
+                    const fields = normalFields(parts.slice(2));
+                    const image = tecDec(fields[0]);
+                    const label = tecDec(fields[1]);
+                    const value = tecDec(fields[2]);
                     const isAction = image === '<--->' || /^\[[A-Za-z].*\]$/.test(value) || ACTION_VALUES_SET.has(value);
                     if (image === '<;;>') continue;
                     current.keys.push({ image, label, value, isAction });
@@ -2289,7 +2337,7 @@
                             // Pedro no Eugénio, onde clicar insere a imagem em vez
                             // da palavra.
                             const outputField = k.pictoWritesImage ? k.pictoPath : lbl;
-                            out += `TECLA TECLA_IMAGEM ${k.pictoPath}:${k.pictoLabel} ${k.value} ${outputField} 1 -1 -1\n`;
+                            out += `TECLA TECLA_IMAGEM ${k.pictoPath}:${tecEnc(k.pictoLabel)} ${tecEnc(k.value)} ${outputField} 1 -1 -1\n`;
                         } else {
                             // O Eugénio não reconhece "PgUp"/"PgDown" como comando 
                             // confirmado num .tec real que, mesmo com sintaxe correta,
@@ -2303,7 +2351,7 @@
                             // identidade normalmente, isto é só a fronteira de escrita.
                             const OUTPUT_VALUE_OVERRIDE = { PgUp: 'Up', PgDown: 'Down' };
                             const outValue = OUTPUT_VALUE_OVERRIDE[k.value] || k.value;
-                            out += `TECLA TECLA_NORMAL ${k.image} ${lbl} ${outValue} 1 -1 -1\n`;
+                            out += `TECLA TECLA_NORMAL ${tecEnc(k.image)} ${lbl} ${tecEnc(outValue)} 1 -1 -1\n`;
                         }
                     }
                     out += '\n';
@@ -3451,7 +3499,7 @@
                 const msgGroup = addMessage('Teclado gerado! Revê as teclas abaixo - remove as que não pediste e clica Aprovado.', 'agent', { elapsed, memory: memoryOn });
 
                 // Constrói o teclado a partir das palavras-chave do pedido
-                const { sections, removedCount, wants } = buildKeyboard(parseTec(tecText), message, memoryOn ? currentWants : {}, memoryOn ? currentPreviewSections : null);
+                const { sections, removedCount, wants } = buildKeyboard(mergeSplitPhrases(parseTec(tecText), message), message, memoryOn ? currentWants : {}, memoryOn ? currentPreviewSections : null);
                 if (memoryOn) {
                     currentWants = wants;
                 }
