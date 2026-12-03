@@ -3307,5 +3307,299 @@
         "file": "boneca_3063.png"
       }
     ]
+  },
+  "avó": {
+    "category": "familia",
+    "options": [
+      {
+        "id": 23710,
+        "file": "avo_23710.png"
+      },
+      {
+        "id": 2243,
+        "file": "avo_2243.png"
+      },
+      {
+        "id": 10194,
+        "file": "avo_10194.png"
+      }
+    ]
+  },
+  "avô": {
+    "category": "familia",
+    "options": [
+      {
+        "id": 23718,
+        "file": "avo_23718.png"
+      },
+      {
+        "id": 2244,
+        "file": "avo_2244.png"
+      },
+      {
+        "id": 4560,
+        "file": "avo_4560.png"
+      }
+    ]
+  },
+  "leite quente": {
+    "category": "alimentos",
+    "options": [
+      {
+        "id": 37102,
+        "file": "leite_quente_37102.png"
+      },
+      {
+        "id": 36827,
+        "file": "leite_quente_36827.png"
+      },
+      {
+        "id": 31908,
+        "file": "leite_quente_31908.png"
+      }
+    ]
+  },
+  "gatinho": {
+    "category": "animais",
+    "options": [
+      {
+        "id": 34082,
+        "file": "gatinho_34082.png"
+      }
+    ]
+  },
+  "mama": {
+    "category": "familia",
+    "options": [
+      {
+        "id": 2458,
+        "file": "mama_2458.png"
+      },
+      {
+        "id": 8372,
+        "file": "mama_8372.png"
+      },
+      {
+        "id": 32029,
+        "file": "mama_32029.png"
+      }
+    ]
+  },
+  "papa": {
+    "category": "familia",
+    "options": [
+      {
+        "id": 31146,
+        "file": "papa_31146.png"
+      },
+      {
+        "id": 7785,
+        "file": "papa_7785.png"
+      },
+      {
+        "id": 24234,
+        "file": "papa_24234.png"
+      }
+    ]
+  },
+  "boa noite": {
+    "category": "social",
+    "options": [
+      {
+        "id": 6942,
+        "file": "boa_noite_6942.png"
+      },
+      {
+        "id": 38569,
+        "file": "boa_noite_38569.png"
+      },
+      {
+        "id": 39393,
+        "file": "boa_noite_39393.png"
+      }
+    ]
+  },
+  "boa tarde": {
+    "category": "social",
+    "options": [
+      {
+        "id": 6943,
+        "file": "boa_tarde_6943.png"
+      },
+      {
+        "id": 38567,
+        "file": "boa_tarde_38567.png"
+      },
+      {
+        "id": 38592,
+        "file": "boa_tarde_38592.png"
+      }
+    ]
+  },
+  "por favor": {
+    "category": "social",
+    "options": [
+      {
+        "id": 8195,
+        "file": "por_favor_8195.png"
+      },
+      {
+        "id": 8194,
+        "file": "por_favor_8194.png"
+      },
+      {
+        "id": 38907,
+        "file": "por_favor_38907.png"
+      }
+    ]
+  },
+  "nao": {
+    "category": "social",
+    "options": [
+      {
+        "id": 5526,
+        "file": "nao_5526.png"
+      },
+      {
+        "id": 5525,
+        "file": "nao_5525.png"
+      },
+      {
+        "id": 31859,
+        "file": "nao_31859.png"
+      }
+    ]
+  },
+  "ajuda": {
+    "category": "social",
+    "options": [
+      {
+        "id": 12252,
+        "file": "ajuda_12252.png"
+      },
+      {
+        "id": 19524,
+        "file": "ajuda_19524.png"
+      },
+      {
+        "id": 25620,
+        "file": "ajuda_25620.png"
+      }
+    ]
+  },
+  "adeus": {
+    "category": "social",
+    "options": [
+      {
+        "id": 6028,
+        "file": "adeus_6028.png"
+      },
+      {
+        "id": 5896,
+        "file": "adeus_5896.png"
+      },
+      {
+        "id": 34467,
+        "file": "adeus_34467.png"
+      }
+    ]
+  },
+  "desculpa": {
+    "category": "social",
+    "options": [
+      {
+        "id": 38360,
+        "file": "desculpa_38360.png"
+      },
+      {
+        "id": 38361,
+        "file": "desculpa_38361.png"
+      }
+    ]
+  },
+  "sim": {
+    "category": "social",
+    "options": [
+      {
+        "id": 5584,
+        "file": "sim_5584.png"
+      },
+      {
+        "id": 5583,
+        "file": "sim_5583.png"
+      },
+      {
+        "id": 31973,
+        "file": "sim_31973.png"
+      }
+    ]
+  },
+  "bom dia": {
+    "category": "social",
+    "options": [
+      {
+        "id": 6944,
+        "file": "bom_dia_6944.png"
+      },
+      {
+        "id": 38568,
+        "file": "bom_dia_38568.png"
+      },
+      {
+        "id": 39393,
+        "file": "bom_dia_39393.png"
+      }
+    ]
+  },
+  "ola": {
+    "category": "social",
+    "options": [
+      {
+        "id": 6522,
+        "file": "ola_6522.png"
+      },
+      {
+        "id": 6009,
+        "file": "ola_6009.png"
+      },
+      {
+        "id": 34567,
+        "file": "ola_34567.png"
+      }
+    ]
+  },
+  "obrigado": {
+    "category": "social",
+    "options": [
+      {
+        "id": 8129,
+        "file": "obrigado_8129.png"
+      },
+      {
+        "id": 8128,
+        "file": "obrigado_8128.png"
+      },
+      {
+        "id": 31206,
+        "file": "obrigado_31206.png"
+      }
+    ]
+  },
+  "ate logo": {
+    "category": "social",
+    "options": [
+      {
+        "id": 6028,
+        "file": "ate_logo_6028.png"
+      },
+      {
+        "id": 5896,
+        "file": "ate_logo_5896.png"
+      },
+      {
+        "id": 34467,
+        "file": "ate_logo_34467.png"
+      }
+    ]
   }
 }

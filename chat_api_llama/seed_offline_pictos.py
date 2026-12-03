@@ -18,12 +18,14 @@ internet ou o ARASAAC estiver em baixo.
 
 import os
 import io
+import re
 import json
 import time
+from urllib.parse import quote
 import httpx
 from PIL import Image
 
-from main import PICTO_CATEGORIES
+from main import PICTO_CATEGORIES, rank_by_exact_word, ascii_fold
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 OFFLINE_DIR = os.path.join(SCRIPT_DIR, "offline_pictos")
@@ -50,7 +52,10 @@ ACCENT_HINTS = {
     "lapis": "lápis", "regua": "régua",
     "aviao": "avião", "taxi": "táxi",
     "amanha": "amanhã", "manha": "manhã",
+    "ola": "olá", "nao": "não", "papa": "papá", "mama": "mamã", "ate logo": "até logo",
 }
+
+EXTRA_WORDS = {"avó": "familia", "avô": "familia"}
 
 
 def load_manifest():
@@ -67,11 +72,12 @@ def save_manifest(manifest):
 
 
 def fetch_ids(client, search_term, limit):
-    res = client.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{search_term}", timeout=10.0)
+    res = client.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{quote(search_term, safe='')}", timeout=10.0)
     data = res.json()
     if not data or not isinstance(data, list):
         return []
-    return [item["_id"] for item in data[:limit] if item.get("_id") is not None]
+    ranked = rank_by_exact_word(data, search_term)
+    return [item["_id"] for item in ranked[:limit] if item.get("_id") is not None]
 
 
 def download_png(client, pic_id):
@@ -88,6 +94,7 @@ def main():
     for category, words in PICTO_CATEGORIES.items():
         for w in words:
             words_by_category[w] = category
+    words_by_category.update(EXTRA_WORDS)
 
     total = len(words_by_category)
     ok_count = 0
@@ -122,7 +129,8 @@ def main():
                         png_bytes = download_png(client, pic_id)
                         # valida que é mesmo uma imagem antes de guardar
                         Image.open(io.BytesIO(png_bytes)).verify()
-                        filename = f"{word}_{pic_id}.png"
+                        slug = re.sub(r'[^a-z0-9]+', '_', ascii_fold(word)).strip('_')
+                        filename = f"{slug}_{pic_id}.png"
                         with open(os.path.join(category_dir, filename), "wb") as f:
                             f.write(png_bytes)
                         options.append({"id": pic_id, "file": filename})

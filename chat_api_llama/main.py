@@ -19,6 +19,8 @@ except ImportError:
 
 _HTTP = httpx.Client(timeout=8.0)
 
+OFFLINE_MODE = os.environ.get("CHATEUGENIO_OFFLINE") == "1"
+
 # Caminho da pasta de teclados do Eugénio — mudar se necessário
 EUGENIO_FOLDER  = r"C:\Users\Pedro Nunes\AppData\Roaming\LabSI2-INESC-ID\Eugénio 3.0"
 PICTO_FOLDER    = os.path.join(EUGENIO_FOLDER, "CAT_IMG_pic")
@@ -58,13 +60,13 @@ PICTO_CATEGORIES = {
         "carne", "frango", "fruta", "maca", "banana", "laranja", "pera", "uva",
         "manga", "kiwi", "melao", "morango", "queijo", "manteiga", "ovo", "bolo",
         "chocolate", "biscoito", "iogurte", "sal", "acucar", "azeite", "legumes",
-        "salada", "batata", "cenoura", "tomate",
+        "salada", "batata", "cenoura", "tomate", "leite quente",
     },
     "animais": {
         "cao", "gato", "passaro", "peixe", "cavalo", "vaca", "porco", "galinha",
         "pato", "coelho", "rato", "leao", "tigre", "elefante", "urso", "macaco",
         "borboleta", "abelha", "aranha", "cobra", "tartaruga", "sapo", "ovelha",
-        "cabra", "burro", "girafa", "zebra",
+        "cabra", "burro", "girafa", "zebra", "gatinho",
     },
     "acoes": {
         "comer", "beber", "dormir", "brincar", "correr", "andar", "sentar",
@@ -84,7 +86,11 @@ PICTO_CATEGORIES = {
     },
     "familia": {
         "mae", "pai", "irmao", "irma", "avo", "tio", "tia", "primo", "prima",
-        "bebe", "filho", "filha", "familia",
+        "bebe", "filho", "filha", "familia", "papa", "mama",
+    },
+    "social": {
+        "ola", "adeus", "sim", "nao", "obrigado", "obrigada", "por favor",
+        "desculpa", "ajuda", "bom dia", "boa tarde", "boa noite", "ate logo",
     },
     "roupa": {
         "camisola", "calcas", "sapatos", "sapato", "casaco", "chapeu", "meias",
@@ -209,7 +215,8 @@ def offline_lookup(word):
     """Procura a palavra no cache offline (manifest.json). Devolve
     {"category": ..., "options": [{"id":, "file":}, ...]} ou None se a
     palavra não foi pré-descarregada pelo seed_offline_pictos.py."""
-    return _OFFLINE_MANIFEST.get(ascii_fold(word))
+    exact = unicodedata.normalize('NFC', word).strip().lower()
+    return _OFFLINE_MANIFEST.get(exact) or _OFFLINE_MANIFEST.get(ascii_fold(word))
 
 
 @app.post("/keyboard")
@@ -317,6 +324,8 @@ def get_pictogram(q: str):
     # Tenta sempre o ARASAAC primeiro - mais opções e mais atual. O cache
     # offline só entra em jogo se isto falhar (sem internet, ARASAAC fora, etc).
     try:
+        if OFFLINE_MODE:
+            raise RuntimeError
         res = _HTTP.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{q}", timeout=6.0)
         data = res.json()
         if data and isinstance(data, list) and data:
@@ -343,6 +352,8 @@ def search_pictograms(q: str, limit: int = 12):
     Sem internet (ou com o ARASAAC em baixo), cai no cache offline das
     palavras já pré-descarregadas por seed_offline_pictos.py."""
     try:
+        if OFFLINE_MODE:
+            raise RuntimeError
         res = _HTTP.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{q}", timeout=6.0)
         data = res.json()
         if data and isinstance(data, list) and data:
@@ -421,6 +432,8 @@ def save_pictogram(req: PictogramSaveRequest):
 
         # Tenta o ARASAAC primeiro
         try:
+            if OFFLINE_MODE:
+                raise RuntimeError
             url = f"https://static.arasaac.org/pictograms/{req.pic_id}/{req.pic_id}_300.png"
             png_res = _HTTP.get(url, timeout=12.0)
             if png_res.status_code == 200:
