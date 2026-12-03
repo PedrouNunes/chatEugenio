@@ -192,6 +192,19 @@ def classify_pictogram(word):
     return "geral"
 
 
+def rank_by_exact_word(items, word):
+    target = unicodedata.normalize('NFC', word).strip().lower()
+
+    def exact(item):
+        for kw in item.get("keywords") or []:
+            text = kw.get("keyword") if isinstance(kw, dict) else None
+            if text and unicodedata.normalize('NFC', text).strip().lower() == target:
+                return True
+        return False
+
+    return sorted(items, key=lambda item: 0 if exact(item) else 1)
+
+
 def offline_lookup(word):
     """Procura a palavra no cache offline (manifest.json). Devolve
     {"category": ..., "options": [{"id":, "file":}, ...]} ou None se a
@@ -307,7 +320,7 @@ def get_pictogram(q: str):
         res = _HTTP.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{q}", timeout=6.0)
         data = res.json()
         if data and isinstance(data, list) and data:
-            pic_id = data[0]["_id"]
+            pic_id = rank_by_exact_word(data, q)[0]["_id"]
             return {"id": pic_id, "url": f"https://static.arasaac.org/pictograms/{pic_id}/{pic_id}_300.png", "offline": False}
     except Exception:
         pass
@@ -334,7 +347,7 @@ def search_pictograms(q: str, limit: int = 12):
         data = res.json()
         if data and isinstance(data, list) and data:
             results = []
-            for item in data[:limit]:
+            for item in rank_by_exact_word(data, q)[:limit]:
                 pic_id = item.get("_id")
                 if pic_id is None:
                     continue
@@ -395,7 +408,7 @@ def save_pictogram(req: PictogramSaveRequest):
         # Nome de ficheiro seguro a partir da palavra (sem acentos, lowercase)
         ascii_word = ascii_fold(req.word)
         safe = re.sub(r'[^a-z0-9]', '_', ascii_word).strip('_') or f"picto_{req.pic_id}"
-        filename = safe + '.bmp'
+        filename = f"{safe}_{req.pic_id}.bmp"
         filepath = os.path.join(category_folder, filename)
         relpath = f"{category}\\{filename}"
 
