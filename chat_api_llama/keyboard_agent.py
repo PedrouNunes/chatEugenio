@@ -32,7 +32,10 @@ RULES
 - Letters: image uppercase, label and value lowercase: TECLA TECLA_NORMAL A a a 1 -1 -1
 - Digits: TECLA TECLA_NORMAL 5 5 5 1 -1 -1
 - Symbols are literal keys: TECLA TECLA_NORMAL @ @ @ 1 -1 -1
+- Brackets [ ] { } are literal keys, not actions: TECLA TECLA_NORMAL [ [ [ 1 -1 -1
 - Write accented characters directly (ã ç é), never escape sequences.
+- The examples above only show syntax: never copy their letters, digits or words
+  unless the user asked for them.
 - Generate ONLY what the user asks for: letters (vogais = A E I O U), digits, symbols, words.
   Action keys (space, backspace, enter, arrows, F keys, speech, ...) and
   prediction keys are added by the application: do not generate them.
@@ -40,6 +43,13 @@ RULES
   keys ã and õ, "agudo" á é í ó ú, "cedilha" ç. Never create a key named "til".
 - With rows and columns ("2 linhas e 3 colunas com as palavras ..."), put exactly
   that many words per LINHA, in the order given (LINHA linha;;;1, LINHA linha;;;2).
+- Only for a full physical-style keyboard that asks for accent keys, the dead-key
+  marks are real keys (label is the diacritic name):
+  TECLA TECLA_NORMAL ´ Acento;;;agudo ´ 1 -1 -1
+  TECLA TECLA_NORMAL ` Acento;;;grave ` 1 -1 -1
+  TECLA TECLA_NORMAL ^ Acento;;;circunflexo ^ 1 -1 -1
+  TECLA TECLA_NORMAL ~ Til ~ 1 -1 -1
+  For a plain request like "quero acentos" use the composed letters instead.
 - If the conversation already has a previous .tec, it is the CURRENT keyboard:
   output every key of it, unchanged, plus what the user now adds. Remove or
   change a key only when the user explicitly asks.
