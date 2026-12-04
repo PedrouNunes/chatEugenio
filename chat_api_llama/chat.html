@@ -1625,7 +1625,7 @@
                 .replace(/\b(?:no|ao|pelo|desde\s+o|ate\s+ao?)\s+(?:fim|inicio)\b/g, ' ')
                 .replace(/\b(?:fim|inicio)\s+d[aeo]s?\b/g, ' ')
                 .replace(/\bpalavras?\s+(?:fim|inicio|inserir)\b/g, ' ')
-                .replace(/\b(?:inserir|insira|inserem|inserindo)\s+(?=(?:a|o|as|os|um|uma|uns|umas|na|no|nas|nos|letra|palavra|tecla|numero|digito|simbolo|mais)\b)/g, ' ');
+                .replace(/(?<!\b(?:bot[aã]o|bot[oõ]es|tecla|teclas)\s+(?:de|para|do)\s+)\b(?:inserir|insira|inserem|inserindo)\s+(?=(?:a|o|as|os|um|uma|uns|umas|na|no|nas|nos|letra|palavra|tecla|numero|digito|simbolo|mais)\b)/g, ' ');
             const letterList = description.match(LETTER_LIST_RX);
             const normCat = normalizeText(stripNameClause(description)).replace(letterList ? /\bteclado\s+alfabeto\b/ : /$^/, 'teclado');
             const prevKeys = prevSections ? prevSections.flatMap(s => s.keys).filter(k => !k.isPicto) : [];
