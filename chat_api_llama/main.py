@@ -4,12 +4,13 @@ import time
 import io
 import json
 import unicodedata
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, FileResponse
+from fastapi.responses import Response, FileResponse, JSONResponse
 from pydantic import BaseModel
 from typing import List
-from keyboard_agent import generate_keyboard_with_history, OLLAMA_MODEL
+from keyboard_agent import generate_keyboard_with_history, OLLAMA_MODEL, REQUEST_TIMEOUT
 import httpx
 try:
     from PIL import Image as _PILImage
@@ -124,7 +125,7 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Elapsed-Seconds"],
+    expose_headers=["X-Elapsed-Seconds", "X-Truncated"],
 )
 
 
@@ -220,6 +221,21 @@ def offline_lookup(word):
     return _OFFLINE_MANIFEST.get(exact) or _OFFLINE_MANIFEST.get(ascii_fold(word))
 
 
+log = logging.getLogger("chateugenio")
+
+
+def ollama_error_text(exc):
+    name = OLLAMA_MODEL.split("/", 1)[-1]
+    raw = f"{type(exc).__name__} {exc}".lower()
+    if "timeout" in raw or "timed out" in raw:
+        return f"O Ollama demorou mais de {REQUEST_TIMEOUT} segundos a responder. Tenta um pedido mais curto."
+    if "not found" in raw and "model" in raw:
+        return f'O modelo "{name}" não está instalado no Ollama. Corre "ollama pull {name}".'
+    if any(t in raw for t in ("connect", "refused", "unreachable", "10061", "apiconnection")):
+        return "Não consegui ligar ao Ollama. Abre o Ollama e tenta de novo."
+    return f"O Ollama devolveu um erro: {str(exc)[:200]}"
+
+
 @app.post("/keyboard")
 def create_keyboard(req: KeyboardRequest):
     start = time.time()
@@ -251,8 +267,17 @@ def create_keyboard(req: KeyboardRequest):
         else:
             history.append({"role": "assistant", "content": req.reference_keyboard})
 
-    tec_content = generate_keyboard_with_history(req.description, history)
+    try:
+        tec_content = generate_keyboard_with_history(req.description, history)
+    except Exception as e:
+        log.exception("Falha ao gerar o teclado")
+        return JSONResponse(status_code=503, content={"ok": False, "error": ollama_error_text(e)})
+
+    truncated = getattr(tec_content, "truncated", False)
     tec_content = fix_encoding(tec_content)
+    if truncated:
+        # a última linha pode ter ficado a meio
+        tec_content = tec_content.rsplit("\n", 1)[0]
     elapsed = round(time.time() - start, 2)
 
     return Response(
@@ -261,6 +286,7 @@ def create_keyboard(req: KeyboardRequest):
         headers={
             "Content-Disposition": "attachment; filename=teclado.tec",
             "X-Elapsed-Seconds": str(elapsed),
+            "X-Truncated": "1" if truncated else "0",
         }
     )
 

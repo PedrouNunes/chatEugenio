@@ -2,16 +2,46 @@
 from smolagents import LiteLLMModel, tool
 
 OLLAMA_MODEL = "ollama/qwen2.5-coder:3b"
+MAX_TOKENS = 1500
+REQUEST_TIMEOUT = 180
 
 # Modelo instanciado uma vez ao iniciar o servidor
 _MODEL = LiteLLMModel(
     model_id=OLLAMA_MODEL,
     api_base="http://localhost:11434",
-    max_tokens=1000,
+    max_tokens=MAX_TOKENS,
     temperature=0.0,
-    num_ctx=4096,
+    num_ctx=6144,
+    timeout=REQUEST_TIMEOUT,
     extra_body={"keep_alive": "1h"},
 )
+
+
+class KeyboardText(str):
+    """Texto .tec gerado; truncated fica True se o modelo bateu no limite de tokens."""
+    truncated = False
+
+
+def _was_truncated(response):
+    # A rota "ollama/" do litellm devolve sempre finish_reason "stop", por isso
+    # a contagem de tokens é o sinal fiável; o finish_reason cobre "ollama_chat/"
+    try:
+        if response.raw.choices[0].finish_reason == "length":
+            return True
+    except (AttributeError, IndexError, TypeError):
+        pass
+    usage = response.token_usage
+    return bool(usage and usage.output_tokens >= MAX_TOKENS)
+
+
+def _text_of(response):
+    if isinstance(response.content, list):
+        text = response.content[0].get("text", "")
+    else:
+        text = response.content
+    out = KeyboardText(text or "")
+    out.truncated = _was_truncated(response)
+    return out
 
 SYSTEM_PROMPT = """
 You create keyboard files (.tec) for the Eugénio Augmentative and Alternative
@@ -28,8 +58,13 @@ RULES
 - Every LINHA is followed by a GRUPO with the same name, and the first key of
   every group is always TECLA TECLA_VAZIA.
 - Spaces inside names and texts are written as ;;; (example: Bom;;;dia).
-- Words use the same text as image, label and value: TECLA TECLA_NORMAL água água água 1 -1 -1
-- Letters: image uppercase, label and value lowercase: TECLA TECLA_NORMAL A a a 1 -1 -1
+- A word or phrase is ONE key that uses the same text as image, label and value:
+  TECLA TECLA_NORMAL água água água 1 -1 -1
+  Never split a word into letters (not á, g, u, a). Without a grid, all the words go in one LINHA.
+  When the user asks for a number of words or a theme ("30 palavras do dia a dia"),
+  write that many different, real, common Portuguese words, one key each.
+- Letter keys exist ONLY when the user asks for letters, vogais or the alphabet.
+  Image uppercase, label and value lowercase: TECLA TECLA_NORMAL A a a 1 -1 -1
 - Digits: TECLA TECLA_NORMAL 5 5 5 1 -1 -1
 - Symbols are literal keys: TECLA TECLA_NORMAL @ @ @ 1 -1 -1
 - Brackets [ ] { } are literal keys, not actions: TECLA TECLA_NORMAL [ [ [ 1 -1 -1
@@ -73,11 +108,7 @@ def generate_keyboard_file(description: str) -> str:
         ChatMessage(role="user",   content=[{"type": "text", "text": description}]),
     ]
 
-    response = _MODEL(messages)
-
-    if isinstance(response.content, list):
-        return response.content[0].get("text", "")
-    return response.content
+    return _text_of(_MODEL(messages))
 
 
 def generate_keyboard_with_history(description: str, history: list) -> str:
@@ -115,8 +146,4 @@ def generate_keyboard_with_history(description: str, history: list) -> str:
         ChatMessage(role="user", content=[{"type": "text", "text": description}])
     )
 
-    response = _MODEL(messages)
-
-    if isinstance(response.content, list):
-        return response.content[0].get("text", "")
-    return response.content
+    return _text_of(_MODEL(messages))

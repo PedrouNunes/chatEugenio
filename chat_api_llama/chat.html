@@ -1613,6 +1613,31 @@
             return text.replace(/\b(?:com\s+(?:o\s+)?(?:nome|t[ií]tulo)|chamad[oa]|intitulad[oa])\s+(?:["“«][^"”»]*["”»]|(?:(?!(?:com|e|que|para|onde|contendo|incluindo|sem)\b)[^\s,;.]+\s*){1,3})/gi, ' ');
         }
 
+        // Intervalos de letras ("A a Z", "de A até F", "A-Z"): sem isto só as duas pontas
+        // eram lidas como letras pedidas
+        function letterRanges(text) {
+            const out = [];
+            let full = false;
+            for (const m of text.matchAll(/\b([A-Z])\s*(?:a|at[eé]|à|-|–)\s*([A-Z])\b/g)) {
+                const from = m[1].charCodeAt(0), to = m[2].charCodeAt(0);
+                if (from >= to) continue;
+                if (m[1] === 'A' && m[2] === 'Z') full = true;
+                for (let c = from; c <= to; c++) out.push(String.fromCharCode(c));
+            }
+            return { letters: out, full };
+        }
+
+        // Intervalos de dígitos ("números de 1 a 5"); só com a palavra números/dígitos
+        // antes, para não confundir com quantidades ("de 5 a 7 palavras")
+        function digitRanges(norm) {
+            const out = [];
+            for (const m of norm.matchAll(/\b(?:numeros?|digitos?|algarismos?|teclas?)\s+(?:de\s+)?(\d)\s*(?:a|ate|-)\s*(\d)\b/g)) {
+                const from = parseInt(m[1], 10), to = parseInt(m[2], 10);
+                for (let d = from; d <= to; d++) out.push(String(d));
+            }
+            return out;
+        }
+
         const LETTER_LIST_RX = /\b[A-Z](?:(?:\s*,\s*|\s+e\s+|\s+)[A-Z]\b)+/;
 
         // Constrói o teclado a partir de palavras-chave do pedido, em vez de confiar
@@ -1630,6 +1655,7 @@
                 .replace(/\bpalavras?\s+(?:fim|inicio|inserir)\b/g, ' ')
                 .replace(/(?<!\b(?:bot[aã]o|bot[oõ]es|tecla|teclas)\s+(?:de|para|do)\s+)\b(?:inserir|insira|inserem|inserindo)\s+(?=(?:a|o|as|os|um|uma|uns|umas|na|no|nas|nos|letra|palavra|tecla|numero|digito|simbolo|mais)\b)/g, ' ');
             const letterList = description.match(LETTER_LIST_RX);
+            const letterRange = letterRanges(description);
             const normCat = normalizeText(stripNameClause(description)).replace(letterList ? /\bteclado\s+alfabeto\b/ : /$^/, 'teclado');
             const prevKeys = prevSections ? prevSections.flatMap(s => s.keys).filter(k => !k.isPicto) : [];
             const prevLetterKeys = prevKeys.filter(k => !k.isPrediction && !k.isAction && /^[A-Za-z]$/.test(k.image || '') && /^[A-Za-z]$/.test(k.value || ''));
@@ -1655,7 +1681,7 @@
 
             //  Merge com prevWants (acumulação entre rondas) 
             const wantFullDigits = !removeDigits && (!!prevWants.digits || /numeros?\s+de\s+0\s*a\s*9|\b0\s*a\s*9\b|todos os numeros/.test(normCat));
-            const wantFullAlphabet = !removeAlphabet && (!!prevWants.alphabet || /alfabeto|ordem alfabetica|todas as letras/.test(normCat));
+            const wantFullAlphabet = !removeAlphabet && (!!prevWants.alphabet || letterRange.full || /alfabeto|ordem alfabetica|todas as letras/.test(normCat));
             const wantAccents = !removeAccents && (!!prevWants.accents || /acento|agudo|\bgrave\b|\btil\b|circunflexo|cedilha/.test(normCat));
             const wantSpecialChars = !removeSpecials && (!!prevWants.specials || /caracteres?\s+especiais?|simbolos?|pontuacao|ponto\s+e\s+virgula/.test(normCat));
             const wantSomeLetters = !removeAlphabet && (!!prevWants.someLetters || !!prevWants.alphabet || wantFullAlphabet || prevLetterKeys.length > 0
@@ -1802,6 +1828,14 @@
                         seen.add(d);
                     }
                 }
+                const rangeDigits = REMOVE_RX.test(norm) ? [] : digitRanges(norm);
+                for (const d of rangeDigits) {
+                    if (!excludedKeys.has(d) && !seen.has(d)) {
+                        digits.push(makeKey(d, d, d));
+                        seen.add(d);
+                    }
+                }
+                if (rangeDigits.length) digits.sort((a, b) => a.value - b.value);
             }
 
             let descLetters = description;
@@ -1810,10 +1844,11 @@
                 ...(descLetters.match(LETTER_LIST_RX) || [''])[0].matchAll(/\b[A-Z]\b/g),
                 ...descLetters.matchAll(/\b[Ll]etras?\s+([A-Z])\b/g),
                 ...descLetters.matchAll(/\b(?:o|a)\s+([A-Z])\b/g),
-            ].map(m => (m[1] || m[0]).toUpperCase());
+            ].map(m => (m[1] || m[0]).toUpperCase()).concat(letterRange.letters);
             const listedLetters = mentionedLetters.length && !REMOVE_RX.test(norm) && !/vogais?|consoantes?/.test(normCat)
                 ? [...new Set(mentionedLetters)]
                 : null;
+            if (listedLetters && letterRange.letters.length) listedLetters.sort();
             const listedKeys = L => makeKey(L, L.toLowerCase(), L.toLowerCase());
             if (listedLetters) listedLetters.forEach(L => excludedKeys.delete(L));
             for (const m of description.matchAll(/(?:[Aa]dicion|[Aa]crescent|[Ii]nclu|[Cc]oloc|[Pp][oõ]e)\w*\s+(?:(?:a|o)\s+)?(letra\s+)?([A-Za-z])\b/g)) {
@@ -2271,6 +2306,117 @@
                 }
             }
             return sections;
+        }
+
+        // O modelo pequeno às vezes soletra a palavra pedida (LINHA casa com as
+        // teclas c, a, s) em vez de gerar uma única tecla. Se o nome do grupo é uma
+        // palavra do pedido e as teclas são as letras dela, volta a juntá-las
+        const SPELLED_LETTER_RX = /^\p{L}$/u;
+        function joinSpelledWords(sections, description) {
+            const normDesc = normalizeText(description);
+            for (const section of sections) {
+                const name = normalizeText(section.name || '').trim();
+                const compact = name.replace(/\s+/g, '');
+                if (compact.length < 3 || !new RegExp(`(?:^|[^a-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`).test(normDesc)) continue;
+                const isSingle = k => !k.isAction && !k.isPrediction && !k.isPicto && SPELLED_LETTER_RX.test(k.image || '') && SPELLED_LETTER_RX.test(k.value || '');
+                let i = 0;
+                const out = [];
+                let joined = false;
+                while (i < section.keys.length) {
+                    if (!isSingle(section.keys[i])) { out.push(section.keys[i++]); continue; }
+                    let j = i;
+                    while (j < section.keys.length && isSingle(section.keys[j])) j++;
+                    const spelled = normalizeText(section.keys.slice(i, j).map(k => k.value).join(''));
+                    if (j - i >= 2 && compact.startsWith(spelled)) {
+                        const at = normDesc.indexOf(name);
+                        const word = normDesc.length === description.length && at >= 0 ? description.slice(at, at + name.length) : section.name;
+                        out.push({ image: word, label: word, value: word, isAction: false });
+                        joined = true;
+                    } else {
+                        out.push(...section.keys.slice(i, j));
+                    }
+                    i = j;
+                }
+                if (joined) section.keys = out;
+            }
+            return sections;
+        }
+
+        const WORD_REMOVAL_RX = /\b(?:remov|retir|tir[ae]|elimin|apag|troc|substitu|mud|sem)\w*/;
+        const WORD_CATEGORY_RX = /\b(?:letras?|numeros?|acentos?|simbolos?|caracteres?|pictogramas?|imagens?|teclas?|botao|botoes|predicao|vogais|consoantes|alfabeto|linhas?|colunas?)\b/;
+
+        // "as palavras casa, mesa e sol": lista explícita no pedido
+        function explicitWordList(description) {
+            const text = stripPictogramClause(description);
+            if (WORD_REMOVAL_RX.test(normalizeText(text))) return [];
+            const m = text.match(/\bpalavras?\s*(?::|como|tipo)?\s*([^.!?\n]+)/i);
+            if (!m) return [];
+            let rest = m[1].replace(/\b(?:ao|no|na)\s+(?:teclado|fim|final|inicio|linha|grupo)\b.*$/i, '').trim();
+            if (/^(?:do|da|dos|das|de|sobre|relacionad|comuns?|simples|basic|dia|que|para|mais|diferentes|variad|essenciais|importantes|uteis|frequentes|usad)/.test(normalizeText(rest))) return [];
+            const words = [];
+            for (const item of rest.split(/\s*[,;]\s*|\s+e\s+/i).map(x => x.trim()).filter(Boolean)) {
+                const n = normalizeText(item);
+                if (/\d/.test(n) || WORD_CATEGORY_RX.test(n) || !/^\p{L}[\p{L}'-]*(?: \p{L}[\p{L}'-]*){0,2}$/u.test(item)) break;
+                words.push(item);
+            }
+            return words;
+        }
+
+        // Palavras pedidas que o modelo não gerou. Só acrescenta o que falta, por isso
+        // quando o modelo acerta não muda nada
+        function addMissingExplicitWords(sections, description) {
+            const words = explicitWordList(description);
+            if (!words.length) return sections;
+            const have = new Set();
+            for (const sec of sections) for (const k of sec.keys) for (const f of [k.value, k.label, k.image]) if (f) have.add(normalizeText(f));
+            const missing = words.filter(w => !have.has(normalizeText(w)));
+            if (missing.length) sections.push({ name: 'palavras', keys: missing.map(w => ({ image: w, label: w, value: w, isAction: false })) });
+            return sections;
+        }
+
+        // "30 palavras do dia a dia": quantidade e/ou tema, sem lista explícita
+        function thematicWordRequest(description) {
+            const text = stripPictogramClause(description);
+            const norm = normalizeText(text);
+            if (WORD_REMOVAL_RX.test(norm) || explicitWordList(text).length) return null;
+            const m = text.match(/\b(?:(\d{1,3})|algumas|varias|umas)\s+palavras\b([^,.;!?]*)/i) || text.match(/\bpalavras\s+((?:do|da|dos|das|de|sobre)\b[^,.;!?]*)/i);
+            if (!m) return null;
+            const count = m[1] && /^\d/.test(m[1]) ? Math.min(parseInt(m[1], 10), 60) : 10;
+            const themeSrc = (m[2] !== undefined ? m[2] : m[1]) || '';
+            const theme = themeSrc.replace(/\s+e\s+.*$/i, '').replace(/\b(?:com|em)\s+(?:pictogramas?|imagens?).*$/i, '').trim();
+            return { count, theme };
+        }
+
+        // Segunda tentativa quando o modelo não deu palavras: pedido curto e direto
+        async function fetchThemedWords(info, signal) {
+            const theme = info.theme || 'do dia a dia';
+            const description = `Cria um teclado com ${info.count} palavras diferentes ${theme}. Cada palavra é uma única tecla, nunca soletrada em letras.`;
+            try {
+                const res = await fetch('http://localhost:8000/keyboard', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ description, reference_keyboard: '', history: [] }),
+                    signal,
+                });
+                if (!res.ok) return [];
+                const text = new TextDecoder('iso-8859-1').decode(await res.arrayBuffer());
+                return joinSpelledWords(parseTec(text), description);
+            } catch (err) {
+                if (err && err.name === 'AbortError') throw err;
+                return [];
+            }
+        }
+
+        function wordLikeKeys(sections) {
+            const out = [];
+            for (const sec of sections) {
+                for (const k of sec.keys) {
+                    if (k.isAction || k.isPrediction || k.isPicto) continue;
+                    const v = (k.value || '').trim();
+                    if (v.length > 1 && /^\p{L}[\p{L}' -]*$/u.test(v) && normalizeText(v) === normalizeText(k.image || '')) out.push(k);
+                }
+            }
+            return out;
         }
 
         const NO_PICTO_RX = /,?\s*\b(?:sem|n[aã]o\s+(?:quero|preciso\s+de|uses?|usar|coloques?)|remov\w*|retir\w*|tir[ae]|apag\w*|elimin\w*)\s+(?:os\s+|as\s+|todos\s+os\s+|todas\s+as\s+|qualquer\s+)?(?:pictogramas?|imagens?)\b/gi;
@@ -3601,6 +3747,30 @@
         // sozinha em qualquer posição da frase (ex. "adiciona um pictograma
         // de X"), porque isso partia a gramática da frase a meio e confundia
         // ainda mais o modelo do que deixar a palavra lá.
+        // Letras A-Z e números 0-9 completos são construídos pela aplicação, o que o
+        // modelo escreve sobre isso é descartado. Pedir-lhos só gasta tokens e, em
+        // pedidos grandes, o limite de saída cortava as palavras que vêm no fim.
+        const MODEL_SCOPE_PHRASES = [
+            /(?:as\s+)?letras?\s+(?:de\s+)?A\s*(?:a|at[eé]|à|-|–)\s*Z\b/i,
+            /(?:o\s+)?alfabeto(?:\s+completo|\s+(?:de\s+)?A\s*(?:a|at[eé]|-|–)\s*Z\b)/i,
+            /todas\s+as\s+letras(?:\s+do\s+alfabeto)?/i,
+            /(?:os\s+)?n[uú]meros\s+(?:de\s+)?0\s*(?:a|at[eé]|-|–)\s*9\b/i,
+            /todos\s+os\s+n[uú]meros/i,
+        ];
+        const MODEL_SCOPE_FILLER = new Set(['cria', 'crie', 'criar', 'quero', 'queria', 'gera', 'gere', 'um', 'uma', 'uns', 'umas', 'teclado', 'teclados', 'com', 'de', 'e', 'o', 'a', 'os', 'as', 'para', 'adiciona', 'adicione', 'adicionar', 'acrescenta', 'acrescente', 'acrescentar', 'inclui', 'inclua', 'incluir', 'coloca', 'coloque', 'tambem', 'mais', 'pode', 'por', 'favor', 'do', 'da', 'dos', 'das', 'no', 'na']);
+
+        function trimForModel(text) {
+            let out = text;
+            for (const rx of MODEL_SCOPE_PHRASES) {
+                const full = new RegExp('(\\s*,\\s*|\\s+e\\s+)?(?:' + rx.source + ')(\\s*,\\s*|\\s+e\\s+)?', 'gi');
+                out = out.replace(full, (m, pre, post) => (pre && post ? pre : post ? ' ' : ''));
+            }
+            if (out === text) return text;
+            out = out.replace(/\s{2,}/g, ' ').replace(/\s+([.,;!?])/g, '$1').trim();
+            const left = normalizeText(out).split(/[^a-z0-9]+/).filter(w => w && !MODEL_SCOPE_FILLER.has(w));
+            return left.length ? out : text;
+        }
+
         function stripPictogramClause(text) {
             return text
                 .replace(/,?\s*com\s+pictogramas?\s*$/gi, '')
@@ -3734,7 +3904,7 @@
             // atual e está consolidado no fluxo de trabalho.
             const wantPictoWritesImage = wantPictos &&
                 /\b(?:escrev\w*|inser\w*|insir\w*)\s+(?:a\s+|o\s+)?(?:imagem|pictograma)s?\b/.test(normalizeText(message));
-            const descriptionForModel = wantPictos ? (stripPictogramClause(message) || message) : message;
+            const descriptionForModel = trimForModel(wantPictos ? (stripPictogramClause(message) || message) : message);
 
             // Antes de acordar o modelo, verifica se é um pedido de edição estrutural
             // (remover uma linha, inserir numa posição) que dá para resolver
@@ -3786,10 +3956,23 @@
                 // já garantem que o modelo nunca vê sintaxe TECLA_IMAGEM.
                 let refKeyboard = sanitizeTecTextForModel(uploadedKeyboard) || '';
                 let hasExistingContent = !!refKeyboard;
+                let slimRef = false;
                 if (memoryOn) {
                     if (currentPreviewSections && currentPreviewSections.some(s => s.keys.length > 0)) {
                         refKeyboard = sectionsToTec(demotePictoKeysForModel(currentPreviewSections));
                         hasExistingContent = true;
+                        // Teclados grandes: letras, números, acentos, símbolos, ações e
+                        // predições vêm sempre do preview, por isso o modelo só recebe
+                        // as palavras e não tem de reescrever o teclado inteiro
+                        const totalKeys = currentPreviewSections.reduce((n, sec) => n + sec.keys.length, 0);
+                        if (totalKeys > 20) {
+                            const wordsOnly = currentPreviewSections
+                                .map(sec => ({ ...sec, keys: sec.keys.filter(k => !k.isAction && !k.isPrediction && (k.value || k.label || '').length > 1) }))
+                                .filter(sec => sec.keys.length);
+                            refKeyboard = wordsOnly.length ? sectionsToTec(demotePictoKeysForModel(wordsOnly)) : '';
+                            hasExistingContent = !!refKeyboard;
+                            slimRef = true;
+                        }
                     } else if (lastGeneratedTec) {
                         refKeyboard = lastGeneratedTec;
                         hasExistingContent = true;
@@ -3819,7 +4002,7 @@
                 const res = await fetch('http://localhost:8000/keyboard', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ description: finalDescription, reference_keyboard: refKeyboard, history }),
+                    body: JSON.stringify({ description: finalDescription, reference_keyboard: refKeyboard, history: slimRef ? [] : history }),
                     signal: currentController.signal,
                 });
 
@@ -3841,9 +4024,24 @@
                 }
 
                 const elapsed = res.headers.get('X-Elapsed-Seconds');
+                const wasTruncated = res.headers.get('X-Truncated') === '1';
                 const arrayBuffer = await res.arrayBuffer();
                 const decoder = new TextDecoder('iso-8859-1');
                 const tecText = decoder.decode(arrayBuffer);
+
+                const llmSections = joinSpelledWords(mergeSplitPhrases(parseTec(tecText), message), message);
+                const themed = thematicWordRequest(message);
+                let themedFailed = false;
+                if (themed) {
+                    const known = new Set(wordLikeKeys(memoryOn && currentPreviewSections ? currentPreviewSections : []).map(k => normalizeText(k.value)));
+                    if (!wordLikeKeys(llmSections).some(k => !known.has(normalizeText(k.value)))) {
+                        const extra = await fetchThemedWords(themed, currentController.signal);
+                        const fresh = wordLikeKeys(extra).filter(k => !known.has(normalizeText(k.value))).slice(0, themed.count);
+                        if (fresh.length) llmSections.push({ name: 'palavras', keys: fresh });
+                        else themedFailed = true;
+                    }
+                }
+                addMissingExplicitWords(llmSections, message);
 
                 loading.remove();
                 if (epoch !== chatEpoch) return;
@@ -3857,7 +4055,7 @@
                 const msgGroup = addMessage('Teclado gerado! Revê as teclas abaixo - remove as que não pediste e clica Aprovado.', 'agent', { elapsed, memory: memoryOn });
 
                 // Constrói o teclado a partir das palavras-chave do pedido
-                const { sections, removedCount, wants } = buildKeyboard(mergeSplitPhrases(parseTec(tecText), message), message, memoryOn ? currentWants : {}, memoryOn ? currentPreviewSections : null);
+                const { sections, removedCount, wants } = buildKeyboard(llmSections, message, memoryOn ? currentWants : {}, memoryOn ? currentPreviewSections : null);
                 if (memoryOn) {
                     currentWants = wants;
                 }
@@ -3922,7 +4120,12 @@
                 if (epoch !== chatEpoch) return;
                 const preview = renderPreview(sections, msgGroup, message, removedCount);
                 msgGroup.appendChild(preview);
-                if (!sections.some(sec => sec.keys.length)) {
+                if (wasTruncated) {
+                    addSystemMessage('⚠️ A resposta do modelo foi cortada por ser demasiado longa, por isso podem faltar teclas. Pede o teclado por partes (por exemplo, primeiro as letras e depois as palavras).');
+                }
+                if (themedFailed && !sections.some(sec => sec.keys.some(k => !k.isAction && !k.isPrediction && (k.value || '').length > 1))) {
+                    addSystemMessage('⚠️ O modelo não conseguiu gerar as palavras. Indica-as no pedido (por exemplo "as palavras casa, mesa e sol").');
+                } else if (!sections.some(sec => sec.keys.length)) {
                     addSystemMessage('⚠️ Não saiu nenhuma tecla deste pedido. Tenta descrever as teclas de outra forma (por exemplo "as letras A, E, I, O, U").');
                 }
                 scroll();
@@ -3948,7 +4151,9 @@
                     const errorText = isNetworkFailure
                         ? '⚠️ Não consegui contactar o servidor. Confere se o "INICIAR.bat" está a correr.'
                         : err.isServerError
-                            ? `⚠️ O servidor teve um erro ao gerar o teclado${err.message ? ': ' + err.message : ''}. Confere se o Ollama está ativo.`
+                            ? (err.status === 503 && err.message
+                                ? `⚠️ ${err.message}`
+                                : `⚠️ O servidor teve um erro ao gerar o teclado${err.message ? ': ' + err.message : ''}. Confere se o Ollama está ativo.`)
                             : '⚠️ Não consegui gerar o teclado.';
                     const errGroup = addMessage(errorText, 'agent');
                     const retryBtn = document.createElement('button');
