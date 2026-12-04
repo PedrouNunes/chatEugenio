@@ -215,6 +215,12 @@ def to_latin1(text):
         return text.encode("latin1", errors="replace")
 
 
+def name_sort_key(name):
+    # ordem alfabética sem ligar a maiúsculas nem acentos, e 2 antes de 10
+    folded = ascii_fold(name)
+    return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)', folded)]
+
+
 def ascii_fold(text):
     # Minúsculas e sem acentos - usada tanto para o nome do ficheiro como
     # para a classificação por categoria, para as duas ficarem consistentes.
@@ -366,7 +372,7 @@ def list_keyboards():
         if not os.path.isdir(EUGENIO_FOLDER):
             return {"ok": False, "files": []}
         files = [f for f in os.listdir(EUGENIO_FOLDER) if f.endswith(".tec")]
-        return {"ok": True, "files": sorted(files)}
+        return {"ok": True, "files": sorted(files, key=name_sort_key)}
     except Exception:
         return {"ok": False, "files": []}
 
