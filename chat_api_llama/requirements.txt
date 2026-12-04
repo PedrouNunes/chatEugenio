@@ -1,7 +1,7 @@
-fastapi
-uvicorn
-pydantic
-httpx
-pillow
-smolagents
-litellm<1.92.0
+fastapi==0.135.3
+uvicorn==0.42.0
+pydantic==2.12.5
+httpx==0.28.1
+pillow==12.2.0
+smolagents==1.24.0
+litellm==1.83.3

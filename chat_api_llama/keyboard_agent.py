@@ -1,4 +1,9 @@
 # chat_api_llama/keyboard_agent.py
+import os
+
+# sem isto o litellm vai à internet buscar a tabela de custos ao importar
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
 from smolagents import LiteLLMModel, tool
 
 OLLAMA_MODEL = "ollama/qwen2.5-coder:3b"

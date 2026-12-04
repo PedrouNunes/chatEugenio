@@ -1,4 +1,5 @@
 import os
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 import re
 import time
 import io
@@ -6,8 +7,11 @@ import json
 import unicodedata
 import logging
 from fastapi import FastAPI
+from urllib.parse import quote
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import Response, FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import List
 from keyboard_agent import generate_keyboard_with_history, OLLAMA_MODEL, REQUEST_TIMEOUT
@@ -22,8 +26,10 @@ _HTTP = httpx.Client(timeout=8.0)
 
 OFFLINE_MODE = os.environ.get("CHATEUGENIO_OFFLINE") == "1"
 
-# Caminho da pasta de teclados do Eugénio — mudar se necessário
-EUGENIO_FOLDER  = r"C:\Users\Pedro Nunes\AppData\Roaming\LabSI2-INESC-ID\Eugénio 3.0"
+# Pasta de teclados do Eugénio. Por omissão fica em %APPDATA%; para outra pasta,
+# definir CHATEUGENIO_FOLDER antes de arrancar o servidor
+_appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+EUGENIO_FOLDER  = os.environ.get("CHATEUGENIO_FOLDER") or os.path.join(_appdata, "LabSI2-INESC-ID", "Eugénio 3.0")
 PICTO_FOLDER    = os.path.join(EUGENIO_FOLDER, "CAT_IMG_pic")
 
 # Cache offline de pictogramas: pasta dentro do próprio projeto (não da pasta
@@ -120,13 +126,31 @@ PICTO_CATEGORIES = {
 
 app = FastAPI(title="Eugénio — Teclado AAC (Offline)")
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# O chat abre-se por duplo clique no .html (origem "null") ou por
+# http://localhost:8000/. Com CHATEUGENIO_STRICT_ORIGIN=1 só a segunda é aceite
+_ORIGINS = ["http://localhost:8000", "http://127.0.0.1:8000"]
+if os.environ.get("CHATEUGENIO_STRICT_ORIGIN") != "1":
+    _ORIGINS.append("null")
+
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["X-Elapsed-Seconds", "X-Truncated"],
 )
+
+
+@app.get("/", include_in_schema=False)
+def chat_page():
+    return FileResponse(os.path.join(BASE_DIR, "chat.html"), media_type="text/html")
+
+
+if os.path.isdir(os.path.join(BASE_DIR, "Logo")):
+    app.mount("/Logo", StaticFiles(directory=os.path.join(BASE_DIR, "Logo")), name="logo")
 
 
 class HistoryMessage(BaseModel):
@@ -152,6 +176,10 @@ class PictogramSaveRequest(BaseModel):
     force: bool = False
 
 
+# aspas curvas, travessões e reticências não existem em latin-1
+_TYPO_MAP = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u2026": "..."})
+
+
 def fix_encoding(text):
     # O modelo às vezes gera \xe7 ou \xc3\xa7 como texto em vez do caracter real.
     # Aqui converte essas sequências de volta para os caracteres correctos.
@@ -171,8 +199,13 @@ def fix_encoding(text):
     text = re.sub(r'(?:\\x[0-9a-fA-F]{2}){2,}', fix_utf8_seq, text)
     text = re.sub(r'\\x([0-9a-fA-F]{2})', fix_single, text)
     text = text.replace('\uFFFD', '')
+    text = text.translate(_TYPO_MAP)
     text = unicodedata.normalize('NFC', text)
     return text
+
+
+def non_latin1(text):
+    return sorted({c for c in text if ord(c) > 255})
 
 
 def to_latin1(text):
@@ -304,6 +337,10 @@ def save_keyboard(req: SaveRequest):
         filepath = os.path.join(EUGENIO_FOLDER, safe_name + ".tec")
         content = fix_encoding(req.content)
 
+        bad = non_latin1(content)
+        if bad:
+            return {"ok": False, "error": "O Eugénio só aceita caracteres latin-1. Remove ou troca no teclado: " + " ".join(bad[:10])}
+
         has_keys = any(
             line.startswith("TECLA ") and not line.startswith("TECLA TECLA_VAZIA")
             for line in content.splitlines()
@@ -366,7 +403,7 @@ def get_pictogram(q: str):
     try:
         if OFFLINE_MODE:
             raise RuntimeError
-        res = _HTTP.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{q}", timeout=6.0)
+        res = _HTTP.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{quote(q, safe='')}", timeout=6.0)
         data = res.json()
         if data and isinstance(data, list) and data:
             pic_id = rank_by_exact_word(data, q)[0]["_id"]
@@ -394,7 +431,7 @@ def search_pictograms(q: str, limit: int = 12):
     try:
         if OFFLINE_MODE:
             raise RuntimeError
-        res = _HTTP.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{q}", timeout=6.0)
+        res = _HTTP.get(f"https://api.arasaac.org/v1/pictograms/pt/search/{quote(q, safe='')}", timeout=6.0)
         data = res.json()
         if data and isinstance(data, list) and data:
             results = []
@@ -526,11 +563,18 @@ def get_saved_picto_image(filepath: str):
     Sanitiza cada segmento do caminho contra path traversal - nunca sai de
     PICTO_FOLDER, independentemente de quantos níveis o caminho pedido tiver.
     """
-    segments = [s for s in filepath.split('/') if s not in ('', '.', '..')]
-    if not segments:
+    segments = [s for s in filepath.split('/') if s not in ('', '.')]
+    if not segments or not segments[-1].lower().endswith('.bmp'):
         return Response(status_code=404)
     safe_segments = [re.sub(r'[^a-zA-Z0-9_.]', '', s) for s in segments]
-    path = os.path.join(PICTO_FOLDER, *safe_segments)
+    base = os.path.realpath(PICTO_FOLDER)
+    path = os.path.realpath(os.path.join(base, *safe_segments))
+    try:
+        inside = os.path.commonpath([base, path]) == base
+    except ValueError:
+        inside = False
+    if not inside:
+        return Response(status_code=403)
     if not os.path.isfile(path):
         return Response(status_code=404)
     return FileResponse(path, media_type="image/bmp")
