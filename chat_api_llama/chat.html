@@ -2297,7 +2297,7 @@
 
             for (const line of lines) {
                 if (line.startsWith('LINHA ')) {
-                    current = { name: line.slice(6), keys: [] };
+                    current = { name: line.slice(6).replace(/;;;/g, ' '), keys: [] };
                     sections.push(current);
                 } else if (line === 'TECLA TECLA_VAZIA' || line.startsWith('GRUPO ')) {
                     continue;
@@ -2662,9 +2662,10 @@
                                         done = true;
                                         const val = inp.value.trim();
                                         if (val && val !== k.image) {
+                                            const isLink = /\.tec$/i.test(k.value || '');
                                             k.image = val;
                                             k.label = val;
-                                            k.value = val;
+                                            if (!isLink) k.value = val;
                                             approveBtn.disabled = false;
                                             approveBtn.textContent = '✅ Aprovado - Guardar no Eugénio';
                                         }
@@ -3247,6 +3248,10 @@
     <div class="save-modal">
       <h3>🔗 Encadear teclados</h3>
       <p>Escolhe um ou mais teclados guardados - cada um vira uma tecla que liga a esse teclado.</p>
+      ${currentPreviewSections ? `<div class="chain-target" style="margin-bottom:10px;font-size:13px;">
+        <label style="display:block;margin-bottom:4px;"><input type="radio" name="chain-target" value="current" checked> Adicionar ao teclado que está no ecrã${currentKbdName ? ` ("${currentKbdName.replace(/[<>&"]/g, '')}")` : ''}</label>
+        <label style="display:block;"><input type="radio" name="chain-target" value="new"> Criar um teclado novo só com as ligações</label>
+      </div>` : ''}
       <div id="chain-kbd-list" class="chain-kbd-list">A carregar...</div>
       <div class="save-modal-btns">
         <button class="btn-cancel-modal" type="button">Cancelar</button>
@@ -3289,12 +3294,46 @@
             confirmBtn.onclick = () => {
                 const selected = [...list.querySelectorAll('input[type="checkbox"]:checked')].map(cb => cb.value);
                 if (!selected.length) return;
+                const target = overlay.querySelector('input[name="chain-target"]:checked');
                 overlay.remove();
-                addChainKeys(selected);
+                addChainKeys(selected, target ? target.value : 'current');
             };
         }
 
-        function addChainKeys(filenames) {
+        function addChainKeys(filenames, target = 'current') {
+            if (target === 'new') {
+                conversationHistory = [];
+                currentWants = {};
+                currentPreviewSections = null;
+                currentKbdName = '';
+                uploadedKeyboard = null;
+                lastGeneratedTec = null;
+            }
+
+            const self = currentKbdName ? currentKbdName.toLowerCase() + '.tec' : '';
+            const linked = new Set();
+            for (const sec of currentPreviewSections || []) {
+                for (const k of sec.keys) {
+                    if (!k.isAction && !k.isPicto && /\.tec$/i.test(k.value || '')) linked.add(k.value.toLowerCase());
+                }
+            }
+            const skipped = [];
+            const todo = [];
+            for (const f of filenames) {
+                const low = f.toLowerCase();
+                if (low === self || linked.has(low)) skipped.push(f.replace(/\.tec$/i, ''));
+                else todo.push(f);
+            }
+
+            if (!todo.length) {
+                addSystemMessage(`⚠️ Nada a adicionar: ${skipped.map(n => `"${n}"`).join(', ')} já está ligado ou é o próprio teclado.`);
+                return;
+            }
+            if (skipped.length) {
+                addSystemMessage(`ℹ️ Ignorado: ${skipped.map(n => `"${n}"`).join(', ')} (já ligado ou é o próprio teclado).`);
+            }
+            filenames = todo;
+
             const newKeys = filenames.map(filename => {
                 const name = filename.replace(/\.tec$/i, '');
                 return { image: name, label: name, value: filename, isAction: false };
