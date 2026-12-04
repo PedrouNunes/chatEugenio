@@ -1242,9 +1242,9 @@
                         Com a memória ligada podes refinar o teclado nas mensagens seguintes:
                         "Adiciona também um botão de espaço"
 
-                        No preview podes remover teclas que não pediste e só depois clicas <strong>Aprovado</strong>
-                        para gerar o .tec, ou <strong>Guardar no Eugénio</strong> para guardar directamente na
-                        aplicação.
+                        No preview podes remover teclas que não pediste e só depois clicas <strong>Aprovado - Guardar no
+                            Eugénio</strong>,
+                        que guarda o .tec directamente na pasta do Eugénio.
 
                         O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 </div>
@@ -1279,6 +1279,7 @@
         let conversationHistory = [];
         let uploadedKeyboard = null;
         let currentController = null;
+        let chatEpoch = 0;
         let lastGeneratedTec = null;      // .tec do último teclado aprovado - usado ao restaurar conversas
         let currentPreviewSections = null; // sections do preview atual (inclui edições do utilizador)
         let currentWants = {};             // categorias ativas na conversa atual (acumuladas por refinamento)
@@ -1401,6 +1402,8 @@
 
         function loadConversation(id) {
             if (id === activeConvId) return; // já é a conversa ativa, nada a fazer
+            chatEpoch++;
+            cancelRequest();
 
             // Guarda metadados e estaciona os nós vivos da conversa atual antes de sair
             saveCurrentConversation();
@@ -2961,6 +2964,8 @@
         }
 
         function newChat() {
+            chatEpoch++;
+            cancelRequest();
             saveCurrentConversation();
             detachCurrentToFragment();
             activeConvId = null;
@@ -3649,6 +3654,7 @@
         }
 
         async function sendMessage() {
+            if (sendBtn.disabled) return;
             let message = input.value.trim();
             if (!message) return;
 
@@ -3761,6 +3767,7 @@
                 return;
             }
 
+            const epoch = chatEpoch;
             setLoading(true);
 
             const loading = addLoading();
@@ -3839,6 +3846,7 @@
                 const tecText = decoder.decode(arrayBuffer);
 
                 loading.remove();
+                if (epoch !== chatEpoch) return;
 
                 // Guarda pedido em memória (resposta só depois do aprovado)
                 if (memoryOn) {
@@ -3881,6 +3889,7 @@
                         total ? `🖼 A procurar pictogramas... (0/${total})` : '🖼 A procurar pictogramas...'
                     );
                     for (const k of pictoTargets) {
+                        if (epoch !== chatEpoch) return;
                         try {
                             const word = k.value || k.label;
                             const pData = await fetchJsonRetry(`http://localhost:8000/pictogram?q=${encodeURIComponent(word)}`);
@@ -3910,6 +3919,7 @@
                         ? `✅ ${found}/${total} pictogramas encontrados. Verifica o preview.`
                         : '✅ Pictogramas adicionados. Verifica o preview.';
                 }
+                if (epoch !== chatEpoch) return;
                 const preview = renderPreview(sections, msgGroup, message, removedCount);
                 msgGroup.appendChild(preview);
                 if (!sections.some(sec => sec.keys.length)) {
@@ -3922,6 +3932,7 @@
 
             } catch (err) {
                 loading.remove();
+                if (epoch !== chatEpoch) return;
                 if (err.name === 'AbortError') {
                     addSystemMessage('⚠️ Operação cancelada.');
                 } else {
@@ -3959,6 +3970,34 @@
         }
 
         input.addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
+
+        const statusEl = document.getElementById('agent-status');
+        const badgeEl = document.getElementById('offline-badge');
+
+        async function refreshStatus() {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 5000);
+            try {
+                const res = await fetch('http://localhost:8000/health', { signal: ctrl.signal });
+                const h = await res.json();
+                const model = h.model || 'modelo';
+                if (h.ollama === false) {
+                    statusEl.textContent = 'Ollama desligado';
+                    badgeEl.textContent = `🦙 ${model} · parado`;
+                } else {
+                    statusEl.textContent = 'Pronto';
+                    badgeEl.textContent = `🦙 ${model} · ${h.offline_mode ? 'Offline' : 'Local'}`;
+                }
+            } catch {
+                statusEl.textContent = 'Servidor desligado';
+                badgeEl.textContent = '🦙 sem ligação';
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        refreshStatus();
+        setInterval(() => { if (!sendBtn.disabled) refreshStatus(); }, 30000);
     </script>
 </body>
 

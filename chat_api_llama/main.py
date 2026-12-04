@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, FileResponse
 from pydantic import BaseModel
 from typing import List
-from keyboard_agent import generate_keyboard_with_history
+from keyboard_agent import generate_keyboard_with_history, OLLAMA_MODEL
 import httpx
 try:
     from PIL import Image as _PILImage
@@ -512,9 +512,16 @@ def get_saved_picto_image(filepath: str):
 
 @app.get("/health")
 def health():
+    try:
+        ollama_up = _HTTP.get("http://localhost:11434/api/tags", timeout=3.0).status_code == 200
+    except Exception:
+        ollama_up = False
     return {
         "status": "ok",
         "backend": "Ollama (offline)",
+        "model": OLLAMA_MODEL.split("/", 1)[-1],
+        "ollama": ollama_up,
+        "offline_mode": OFFLINE_MODE,
         "pillow": _PIL_OK,
         "offline_pictos_cached": len(_OFFLINE_MANIFEST),
     }
