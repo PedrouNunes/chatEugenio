@@ -142,6 +142,7 @@ class KeyboardRequest(BaseModel):
 class SaveRequest(BaseModel):
     content: str
     name: str
+    overwrite: bool = False
 
 
 class PictogramSaveRequest(BaseModel):
@@ -270,9 +271,22 @@ def save_keyboard(req: SaveRequest):
         if not os.path.isdir(EUGENIO_FOLDER):
             return {"ok": False, "error": f"Pasta não encontrada: {EUGENIO_FOLDER}"}
 
-        safe_name = "".join(c for c in req.name if c not in r'\/:*?"<>|').strip() or "teclado"
+        safe_name = "".join(c for c in req.name if c not in r'\/:*?"<>|').strip()
+        if safe_name.lower().endswith(".tec"):
+            safe_name = safe_name[:-4].strip()
+        safe_name = safe_name or "teclado"
         filepath = os.path.join(EUGENIO_FOLDER, safe_name + ".tec")
         content = fix_encoding(req.content)
+
+        has_keys = any(
+            line.startswith("TECLA ") and not line.startswith("TECLA TECLA_VAZIA")
+            for line in content.splitlines()
+        )
+        if not has_keys:
+            return {"ok": False, "error": "O teclado está vazio, não há nada para guardar."}
+
+        if os.path.exists(filepath) and not req.overwrite:
+            return {"ok": False, "exists": True, "name": safe_name + ".tec", "error": "Já existe um teclado com este nome."}
 
         with open(filepath, "wb") as f:
             f.write(to_latin1(content))

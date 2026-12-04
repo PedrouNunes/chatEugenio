@@ -1275,6 +1275,7 @@
         // Mantida como variável (não const) só porque código mais antigo ainda a
         // referencia como `memoryOn ? X : Y` em vários sítios; nunca muda de valor.
         let memoryOn = true;
+        let currentKbdName = '';
         let conversationHistory = [];
         let uploadedKeyboard = null;
         let currentController = null;
@@ -2819,7 +2820,7 @@
             const approveBtn = document.createElement('button');
             approveBtn.className = 'btn-approve';
             approveBtn.textContent = '✅ Aprovado - Guardar no Eugénio';
-            approveBtn.onclick = () => openSaveModal(sections, approveBtn, suggestedName);
+            approveBtn.onclick = () => openSaveModal(sections, approveBtn, suggestedName || currentKbdName);
             actBar.appendChild(approveBtn);
 
             wrap.appendChild(actBar);
@@ -2939,6 +2940,7 @@
             lastGeneratedTec = null;
             currentPreviewSections = null;
             currentWants = {};
+            currentKbdName = '';
             document.getElementById('file-input').value = '';
             messagesDiv.innerHTML = '';
             updateTurnCounter();
@@ -3027,6 +3029,14 @@
             nameInput.focus();
             if (suggestedName) nameInput.select();
 
+            nameInput.addEventListener('input', () => {
+                if (!overlay.dataset.confirm) return;
+                overlay.dataset.confirm = '';
+                const warn = overlay.querySelector('.save-warning');
+                if (warn) warn.remove();
+                overlay.querySelector('.btn-save-modal').textContent = 'Guardar';
+            });
+
             nameInput.addEventListener('keydown', e => {
                 if (e.key === 'Enter') overlay.querySelector('.btn-save-modal').click();
                 if (e.key === 'Escape') overlay.remove();
@@ -3043,6 +3053,14 @@
 
             if (!name) { nameInput.style.borderColor = 'var(--danger)'; nameInput.focus(); return; }
 
+            if (!overlay._sections.some(s => s.keys.length)) {
+                overlay.remove();
+                addSystemMessage('⚠️ O teclado está vazio, não há nada para guardar.');
+                overlay._triggerBtn.disabled = false;
+                return;
+            }
+
+            const overwrite = overlay.dataset.confirm === name.toLowerCase();
             btn.textContent = 'A guardar...';
             btn.disabled = true;
 
@@ -3052,13 +3070,27 @@
                 const res = await fetch('http://localhost:8000/save_keyboard', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ content: tecContent, name }),
+                    body: JSON.stringify({ content: tecContent, name, overwrite }),
                 });
                 const data = await res.json();
+
+                if (data.exists) {
+                    overlay.dataset.confirm = name.toLowerCase();
+                    const warn = document.createElement('p');
+                    warn.className = 'save-warning';
+                    warn.style.color = 'var(--danger)';
+                    warn.style.fontSize = '12px';
+                    warn.textContent = `Já existe um teclado com o nome "${data.name}". Substituir apaga o conteúdo anterior.`;
+                    nameInput.insertAdjacentElement('afterend', warn);
+                    btn.textContent = 'Substituir';
+                    btn.disabled = false;
+                    return;
+                }
 
                 overlay.remove();
 
                 if (data.ok) {
+                    currentKbdName = data.name.replace(/\.tec$/i, '');
                     addSystemMessage(`✅ "${data.name}" guardado em ${data.path}`);
 
                     overlay._triggerBtn.textContent = `✅ Guardado - ${data.name}`;
@@ -3148,6 +3180,7 @@
                 conversationHistory = [];
                 currentWants = {};
                 currentPreviewSections = null;
+                currentKbdName = name.replace(/\.tec$/i, '');
                 uploadedKeyboard = null;
                 lastGeneratedTec = null;
 
