@@ -3145,6 +3145,12 @@
                     return;
                 }
 
+                conversationHistory = [];
+                currentWants = {};
+                currentPreviewSections = null;
+                uploadedKeyboard = null;
+                lastGeneratedTec = null;
+
                 const sections = parseTec(data.content);
                 const displayName = name.replace(/\.tec$/i, '');
                 const msgGroup = addMessage(
