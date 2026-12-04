@@ -991,6 +991,12 @@
             overflow-y: auto;
         }
 
+        .picto-text-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
         .picto-picker-grid {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
@@ -2256,6 +2262,33 @@
             return sections;
         }
 
+        function restorePictos(sections, prevSections, message) {
+            if (!prevSections || /sem\s+pictogramas?|(?:remov|tir|apag)\w*\s+(?:os\s+)?pictogramas?/.test(normalizeText(message))) return;
+            const prev = new Map();
+            for (const s of prevSections) {
+                for (const k of s.keys) {
+                    if (!k.isPicto || !k.pictoPath) continue;
+                    for (const w of [k.value, k.label, k.pictoLabel]) {
+                        if (w && !prev.has(normalizeText(w))) prev.set(normalizeText(w), k);
+                    }
+                }
+            }
+            for (const s of sections) {
+                for (const k of s.keys) {
+                    if (k.isAction || k.isPicto || k.isPrediction) continue;
+                    const old = prev.get(normalizeText(k.value || k.label || ''));
+                    if (!old) continue;
+                    k.isPicto = true;
+                    k.pictoPath = old.pictoPath;
+                    k.pictoLabel = old.pictoLabel;
+                    k.pictoUrl = old.pictoUrl;
+                    k.pictoId = old.pictoId;
+                    k.pictoCategory = old.pictoCategory;
+                    k.pictoWritesImage = old.pictoWritesImage;
+                }
+            }
+        }
+
         function parseTec(text) {
             const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
             const sections = [];
@@ -2443,6 +2476,10 @@
                 overlay.innerHTML = `
                     <div class="save-modal picto-picker-modal">
                         <h3>🖼 Escolher pictograma</h3>
+                        <div class="picto-text-row">
+                            <input type="text" class="picto-text-input" maxlength="30" placeholder="Texto da tecla">
+                            <button class="btn-cancel-modal picto-text-apply" type="button">Aplicar texto</button>
+                        </div>
                         <p>A procurar imagens para "${(k.pictoLabel || k.label || '').replace(/[<>&]/g, '')}"...</p>
                         <div class="picto-picker-grid"></div>
                         <div class="save-modal-btns">
@@ -2453,6 +2490,21 @@
                 document.body.appendChild(overlay);
                 overlay.querySelector('.btn-cancel-modal').onclick = () => overlay.remove();
                 overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+
+                const textInp = overlay.querySelector('.picto-text-input');
+                textInp.value = k.pictoLabel || k.label || '';
+                overlay.querySelector('.picto-text-apply').onclick = () => {
+                    const val = textInp.value.trim();
+                    if (!val) return;
+                    k.label = val;
+                    k.value = val;
+                    if (k.isPicto) k.pictoLabel = val;
+                    if (k.image !== k.pictoPath) k.image = val;
+                    overlay.remove();
+                    approveBtn.disabled = false;
+                    approveBtn.textContent = '✅ Aprovado - Guardar no Eugénio';
+                    redraw();
+                };
 
                 const grid = overlay.querySelector('.picto-picker-grid');
                 const statusP = overlay.querySelector('p');
@@ -2491,6 +2543,11 @@
                                         k.pictoId = r.id;
                                         k.pictoPath = `CAT_IMG_pic\\${sData.relpath}`;
                                         k.pictoCategory = sData.category;
+                                        if (!k.isPicto) {
+                                            k.isPicto = true;
+                                            k.pictoLabel = k.label;
+                                            k.pictoWritesImage = false;
+                                        }
                                         overlay.remove();
                                         approveBtn.disabled = false;
                                         approveBtn.textContent = '✅ Aprovado - Guardar no Eugénio';
@@ -2598,7 +2655,10 @@
                                     inp.focus();
                                     inp.select();
 
+                                    let done = false;
                                     function commitEdit() {
+                                        if (done) return;
+                                        done = true;
                                         const val = inp.value.trim();
                                         if (val && val !== k.image) {
                                             k.image = val;
@@ -2612,7 +2672,7 @@
                                     inp.onblur = commitEdit;
                                     inp.onkeydown = e => {
                                         if (e.key === 'Enter') { e.preventDefault(); commitEdit(); }
-                                        if (e.key === 'Escape') redraw();
+                                        if (e.key === 'Escape') { done = true; redraw(); }
                                     };
                                 };
                             }
@@ -2642,9 +2702,7 @@
                         addBtn.className = 'btn-add-key';
                         addBtn.textContent = '+';
                         addBtn.title = 'Adicionar tecla';
-                        addBtn.onclick = () => {
-                            // Substitui o botão por um input inline, igual ao fluxo de edição
-                            addBtn.style.display = 'none';
+                        function startAdd(withPicto) {
                             const inp = document.createElement('input');
                             inp.className = 'pkey-edit-input';
                             inp.style.position = 'static';
@@ -2659,25 +2717,52 @@
                             inp.style.textAlign = 'center';
                             inp.style.padding = '0 6px';
                             inp.style.outline = 'none';
-                            inp.placeholder = 'tecla…';
+                            inp.placeholder = withPicto ? 'palavra…' : 'tecla…';
                             inp.maxLength = 30;
                             row.appendChild(inp);
                             inp.focus();
 
+                            let done = false;
                             function commitAdd() {
+                                if (done) return;
+                                done = true;
                                 const val = inp.value.trim();
+                                let added = null;
                                 if (val) {
-                                    section.keys.push({ image: val, label: val, value: val, isAction: false });
+                                    added = { image: val, label: val, value: val, isAction: false };
+                                    section.keys.push(added);
                                     approveBtn.disabled = false;
                                     approveBtn.textContent = '✅ Aprovado - Guardar no Eugénio';
                                 }
                                 redraw();
+                                if (added && withPicto) openPictoPicker(added);
                             }
                             inp.onblur = commitAdd;
                             inp.onkeydown = e => {
                                 if (e.key === 'Enter') { e.preventDefault(); commitAdd(); }
-                                if (e.key === 'Escape') redraw();
+                                if (e.key === 'Escape') { done = true; redraw(); }
                             };
+                        }
+
+                        addBtn.onclick = () => {
+                            addBtn.style.display = 'none';
+                            const choice = document.createElement('span');
+                            choice.style.display = 'inline-flex';
+                            choice.style.gap = '4px';
+                            const option = (text, title, handler) => {
+                                const b = document.createElement('button');
+                                b.type = 'button';
+                                b.className = 'btn-add-key';
+                                b.style.fontSize = '12px';
+                                b.textContent = text;
+                                b.title = title;
+                                b.onclick = handler;
+                                return b;
+                            };
+                            choice.appendChild(option('Tecla normal', 'Adicionar uma tecla só com texto', () => { choice.remove(); startAdd(false); }));
+                            choice.appendChild(option('🖼 Pictograma', 'Adicionar uma tecla com pictograma', () => { choice.remove(); startAdd(true); }));
+                            choice.appendChild(option('✕', 'Cancelar', () => redraw()));
+                            row.appendChild(choice);
                         };
                         row.appendChild(addBtn);
 
@@ -3636,6 +3721,7 @@
                     currentWants = wants;
                 }
                 dedupThematicDuplicates(sections);
+                if (memoryOn) restorePictos(sections, currentPreviewSections, message);
 
                 // Pictogramas 
                 // Se o utilizador pediu pictogramas, tenta enriquecer cada tecla temática
