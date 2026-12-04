@@ -1619,6 +1619,13 @@
         // idênticos e elimina teclas duplicadas ou não pedidas.
         function buildKeyboard(llmSections, description, prevWants = {}, prevSections = null) {
             const norm = normalizeText(description);
+            // Palavras comuns que também são nomes de teclas ("no fim", "pode inserir")
+            // só contam como pedido de tecla quando aparecem como nome da tecla
+            const normAct = norm
+                .replace(/\b(?:no|ao|pelo|desde\s+o|ate\s+ao?)\s+(?:fim|inicio)\b/g, ' ')
+                .replace(/\b(?:fim|inicio)\s+d[aeo]s?\b/g, ' ')
+                .replace(/\bpalavras?\s+(?:fim|inicio|inserir)\b/g, ' ')
+                .replace(/\b(?:inserir|insira|inserem|inserindo)\s+(?=(?:a|o|as|os|um|uma|uns|umas|na|no|nas|nos|letra|palavra|tecla|numero|digito|simbolo|mais)\b)/g, ' ');
             const letterList = description.match(LETTER_LIST_RX);
             const normCat = normalizeText(stripNameClause(description)).replace(letterList ? /\bteclado\s+alfabeto\b/ : /$^/, 'teclado');
             const prevKeys = prevSections ? prevSections.flatMap(s => s.keys).filter(k => !k.isPicto) : [];
@@ -1651,7 +1658,7 @@
             const wantSomeLetters = !removeAlphabet && (!!prevWants.someLetters || !!prevWants.alphabet || wantFullAlphabet || prevLetterKeys.length > 0
                 || /\bletra[s]?\b/.test(normCat)
                 || /vogais?|consoantes?/.test(normCat)
-                || /\b[A-Z](?:\s*,\s*[A-Z])+\b/.test(description));
+                || LETTER_LIST_RX.test(description));
             const wantSomeAccents = !removeAccents && (!!prevWants.someAccents || wantAccents);
 
             // Predição de palavras/frases (TECLA_PREDICAO / TECLA_PREDICAO_FRASE) 
@@ -1890,8 +1897,8 @@
             function isRemovalIntent(actionRx) {
                 const src = new RegExp(actionRx.source, 'g');
                 let m;
-                while ((m = src.exec(norm)) !== null) {
-                    const before = norm.slice(Math.max(0, m.index - 80), m.index);
+                while ((m = src.exec(normAct)) !== null) {
+                    const before = normAct.slice(Math.max(0, m.index - 80), m.index);
                     // Encontra a última ocorrência de verbo de remoção antes da ação
                     const remRx = /\b(remov|retir|tir[ae]|elimin|sem)\w*/g;
                     let rm, lastRmPos = -1;
@@ -1954,7 +1961,7 @@
 
             for (const def of ACTION_DEFS) {
                 if (activeActionValues.has(def.value)) continue; // já tratada pelo intervalo/setas acima
-                if (def.rx.test(norm)) {
+                if (def.rx.test(normAct)) {
                     if (isRemovalIntent(def.rx)) {
                         removedActionValues.add(def.value);
                     } else {
@@ -2263,8 +2270,29 @@
             return sections;
         }
 
-        function restorePictos(sections, prevSections, message) {
-            if (!prevSections || /sem\s+pictogramas?|(?:remov|tir|apag)\w*\s+(?:os\s+)?pictogramas?/.test(normalizeText(message))) return;
+        const NO_PICTO_RX = /,?\s*\b(?:sem|n[aã]o\s+(?:quero|preciso\s+de|uses?|usar|coloques?)|remov\w*|retir\w*|tir[ae]|apag\w*|elimin\w*)\s+(?:os\s+|as\s+|todos\s+os\s+|todas\s+as\s+|qualquer\s+)?(?:pictogramas?|imagens?)\b/gi;
+
+        function stripPictos(sections) {
+            for (const sec of sections) {
+                for (const k of sec.keys) {
+                    if (!k.isPicto) continue;
+                    const word = k.pictoLabel || k.label || k.value || '';
+                    k.image = word;
+                    k.label = word;
+                    k.value = word;
+                    delete k.isPicto;
+                    delete k.pictoPath;
+                    delete k.pictoLabel;
+                    delete k.pictoUrl;
+                    delete k.pictoId;
+                    delete k.pictoCategory;
+                    delete k.pictoWritesImage;
+                }
+            }
+        }
+
+        function restorePictos(sections, prevSections) {
+            if (!prevSections) return;
             const prev = new Map();
             for (const s of prevSections) {
                 for (const k of s.keys) {
@@ -3646,6 +3674,33 @@
                 message = swapResult.rest;
             }
 
+            message = message.replace(/(?<!\b(?:bot[aã]o|bot[oõ]es|tecla|teclas)\s+(?:de|para|do)\s+)\b[Aa]pag(?:ar?|ue|em)\b(?=\s+(?:a\s+|o\s+|as\s+|os\s+)?(?:letras?|palavras?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|acentos?|teclas?)\b)/g, 'remova');
+
+            let dropPictos = false;
+            let noPictoClause = false;
+            const noPictoMatches = message.match(NO_PICTO_RX);
+            if (noPictoMatches) {
+                noPictoClause = true;
+                dropPictos = noPictoMatches.some(m => !/\bsem\b|\bn[aã]o\b/i.test(m));
+                const rest = message.replace(NO_PICTO_RX, ' ').replace(/\b(?:por\s+favor|agora|tamb[eé]m)\b/gi, ' ').replace(/[\s.,;!?]+/g, '');
+                if (!rest) {
+                    const hasPictos = (currentPreviewSections || []).some(sec => sec.keys.some(k => k.isPicto));
+                    if (!hasPictos) {
+                        addSystemMessage('ℹ️ Não há pictogramas neste teclado para remover.');
+                    } else {
+                        stripPictos(currentPreviewSections);
+                        const msgGroup = addMessage('Pictogramas removidos. Revê as teclas abaixo e clica Aprovado.', 'agent', { memory: memoryOn });
+                        const preview = renderPreview(currentPreviewSections, msgGroup, message, 0);
+                        msgGroup.appendChild(preview);
+                    }
+                    scroll();
+                    saveCurrentConversation();
+                    return;
+                }
+                message = message.replace(NO_PICTO_RX, ' ').replace(/\s+([.,;!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+            }
+            const skipRestorePictos = dropPictos || (noPictoClause && !/\b(?:adicion|acrescent|inclu|coloc|pon[hg])\w*/i.test(message));
+
             // Calculado aqui, no início, porque é usado tanto para limpar a
             // descrição enviada ao modelo como mais abaixo para decidir se corre
             // o enriquecimento com pictogramas.
@@ -3799,7 +3854,8 @@
                     currentWants = wants;
                 }
                 dedupThematicDuplicates(sections);
-                if (memoryOn) restorePictos(sections, currentPreviewSections, message);
+                if (memoryOn && !skipRestorePictos) restorePictos(sections, currentPreviewSections);
+                if (dropPictos) stripPictos(sections);
 
                 // Pictogramas 
                 // Se o utilizador pediu pictogramas, tenta enriquecer cada tecla temática
@@ -3856,6 +3912,9 @@
                 }
                 const preview = renderPreview(sections, msgGroup, message, removedCount);
                 msgGroup.appendChild(preview);
+                if (!sections.some(sec => sec.keys.length)) {
+                    addSystemMessage('⚠️ Não saiu nenhuma tecla deste pedido. Tenta descrever as teclas de outra forma (por exemplo "as letras A, E, I, O, U").');
+                }
                 scroll();
                 saveCurrentConversation();
 
