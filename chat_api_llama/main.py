@@ -566,14 +566,24 @@ def get_saved_picto_image(filepath: str):
     "ficheiro.bmp" (mais antigo, de antes da organização por categoria,
     ficheiro direto dentro de CAT_IMG_pic\\ sem subpasta nenhuma).
 
+    Também aceita "CAT_IMG_<galeria>/ficheiro.bmp", o formato das galerias
+    criadas diretamente no Eugénio, que ficam ao lado de CAT_IMG_pic.
+
     Sanitiza cada segmento do caminho contra path traversal - nunca sai de
-    PICTO_FOLDER, independentemente de quantos níveis o caminho pedido tiver.
+    PICTO_FOLDER (ou da pasta da galeria pedida), independentemente de
+    quantos níveis o caminho pedido tiver.
     """
     segments = [s for s in filepath.split('/') if s not in ('', '.')]
     if not segments or not segments[-1].lower().endswith('.bmp'):
         return Response(status_code=404)
-    safe_segments = [re.sub(r'[^a-zA-Z0-9_.]', '', s) for s in segments]
-    base = os.path.realpath(PICTO_FOLDER)
+    safe_segments = [re.sub(r'[^\w.\- ()]', '', s) for s in segments]
+    if any(not s.strip('.- ') for s in safe_segments):
+        return Response(status_code=403)
+    if len(safe_segments) > 1 and safe_segments[0].upper().startswith('CAT_IMG_'):
+        base = os.path.realpath(os.path.join(EUGENIO_FOLDER, safe_segments[0]))
+        safe_segments = safe_segments[1:]
+    else:
+        base = os.path.realpath(PICTO_FOLDER)
     path = os.path.realpath(os.path.join(base, *safe_segments))
     try:
         inside = os.path.commonpath([base, path]) == base

@@ -1235,6 +1235,7 @@
                     <div class="message-label">⌨️ Eugénio</div>
                     <div class="bubble">
 Olá! Descreve o teclado que queres criar.
+
     Exemplo:
         "Quero um teclado com as vogais A E I O U e um botão de apagar."
 
@@ -2282,19 +2283,30 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return tokens.slice(0, 3);
         }
 
-        function mergeSplitPhrases(sections, description) {
-            const parts = normalizeText(description).split(/\s*(?:,|;|\be\b)\s*/).map(p => p.trim()).filter(Boolean);
-            if (parts.length < 2) return sections;
+        function mergeSplitPhrases(sections, description, prevSections) {
+            const text = normalizeText(stripPictogramClause(description)).replace(/\b(?:ao|no|na)\s+(?:teclado|fim|final|inicio|linha|grupo)\b.*$/, '');
+            const parts = text.split(/\s*(?:,|;|\be\b)\s*/).map(p => p.trim()).filter(Boolean);
+            if (!parts.length) return sections;
+            const known = new Set();
+            for (const s of prevSections || []) {
+                for (const k of s.keys) known.add(normalizeText(k.image || k.value || ''));
+            }
             const plain = k => k && !k.isAction && !k.isPrediction && !k.isPicto && k.image && k.image.length > 1 && !/\s/.test(k.image);
-            const lead = /(?:^|\s)(?:com|de|das|dos|teclas?|palavras?|teclado)$/;
+            const listLead = /(?:^|\s)(?:com|de|das|dos|teclas?|palavras?|teclado)$/;
+            const askLead = /(?:^|\s)(?:tecla|palavra|frase|adicion\w*|acrescent\w*|inclu\w*|insir\w*|inser\w*|colo[cq]\w*|ponh\w*|cri[ae]\w*)$/;
             for (const section of sections) {
                 for (let i = 0; i < section.keys.length - 1; i++) {
-                    for (const n of [3, 2]) {
+                    for (const n of [4, 3, 2]) {
                         const group = section.keys.slice(i, i + n);
                         if (group.length < n || !group.every(plain)) continue;
+                        if (group.every(k => known.has(normalizeText(k.image)))) continue;
                         const phrase = group.map(k => normalizeText(k.image)).join(' ');
-                        const found = parts.some(p => p === phrase
-                            || (p.endsWith(' ' + phrase) && lead.test(p.slice(0, p.length - phrase.length - 1))));
+                        const found = parts.some(p => {
+                            if (p === phrase) return true;
+                            if (!p.endsWith(' ' + phrase)) return false;
+                            const before = p.slice(0, p.length - phrase.length - 1);
+                            return (parts.length > 1 && listLead.test(before)) || askLead.test(before);
+                        });
                         if (!found) continue;
                         const join = f => group.map(k => k[f]).join(' ');
                         section.keys.splice(i, n, { ...group[0], image: join('image'), label: join('label'), value: join('value') });
@@ -2340,7 +2352,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         const WORD_REMOVAL_RX = /\b(?:remov|retir|tir[ae]|elimin|apag|troc|substitu|mud|sem)\w*/;
-        const WORD_CATEGORY_RX = /\b(?:letras?|numeros?|acentos?|simbolos?|caracteres?|pictogramas?|imagens?|teclas?|botao|botoes|predicao|vogais|consoantes|alfabeto|linhas?|colunas?)\b/;
+        const WORD_CATEGORY_RX = /\b(?:letras?|numeros?|acentos?|simbolos?|caracteres?|pictogramas?|imag(?:em|ens)|teclas?|botao|botoes|predicao|vogais|consoantes|alfabeto|linhas?|colunas?)\b/;
 
         // "as palavras casa, mesa e sol": lista explícita no pedido
         function explicitWordList(description) {
@@ -2380,7 +2392,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (!m) return null;
             const count = m[1] && /^\d/.test(m[1]) ? Math.min(parseInt(m[1], 10), 60) : 10;
             const themeSrc = (m[2] !== undefined ? m[2] : m[1]) || '';
-            const theme = themeSrc.replace(/\s+e\s+.*$/i, '').replace(/\b(?:com|em)\s+(?:pictogramas?|imagens?).*$/i, '').trim();
+            const theme = themeSrc.replace(/\s+e\s+.*$/i, '').replace(/\b(?:com|em)\s+(?:pictogramas?|imag(?:em|ens)).*$/i, '').trim();
             return { count, theme };
         }
 
@@ -2416,7 +2428,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return out;
         }
 
-        const NO_PICTO_RX = /,?\s*\b(?:sem|n[aã]o\s+(?:quero|preciso\s+de|uses?|usar|coloques?)|remov\w*|retir\w*|tir[ae]|apag\w*|elimin\w*)\s+(?:os\s+|as\s+|todos\s+os\s+|todas\s+as\s+|qualquer\s+)?(?:pictogramas?|imagens?)\b/gi;
+        const NO_PICTO_RX = /,?\s*\b(?:sem|n[aã]o\s+(?:quero|preciso\s+de|uses?|usar|coloques?)|remov\w*|retir\w*|tir[ae]|apag\w*|elimin\w*)\s+(?:os\s+|as\s+|todos\s+os\s+|todas\s+as\s+|qualquer\s+)?(?:pictogramas?|imag(?:em|ens))\b/gi;
 
         function stripPictos(sections) {
             for (const sec of sections) {
@@ -2502,15 +2514,17 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     // sirva esse .bmp já guardado, para não perder a
                     // pré-visualização da imagem no preview. O backend aceita os
                     // dois formatos no mesmo endpoint.
-                    const relParts = pictoPath.replace(/^CAT_IMG_pic\\/i, '').split('\\').filter(Boolean);
+                    const fullParts = pictoPath.split('\\').filter(Boolean);
+                    const ownGallery = fullParts.length > 1 && /^CAT_IMG_/i.test(fullParts[0]) && !/^CAT_IMG_pic$/i.test(fullParts[0]);
+                    const relParts = ownGallery ? fullParts : pictoPath.replace(/^CAT_IMG_pic\\/i, '').split('\\').filter(Boolean);
                     const pictoUrl = relParts.length
-                        ? `http://localhost:8000/saved_picto_image/${relParts.map(encodeURIComponent).join('/')}`
+                        ? `http://localhost:8000/saved_picto_image/${relParts.map(p => encodeURIComponent(tecDec(p))).join('/')}`
                         : null;
                     // Formato novo tem subpasta de categoria (2 partes: categoria +
                     // ficheiro); o formato antigo, de antes da organização por
                     // categoria, não tem (1 parte só, direto o ficheiro), nesse
                     // caso não há categoria para mostrar, fica sem badge.
-                    const pictoCategory = relParts.length > 1 ? relParts[0] : null;
+                    const pictoCategory = ownGallery ? tecDec(relParts[0].replace(/^CAT_IMG_/i, '')) : relParts.length > 1 ? tecDec(relParts[0]) : null;
                     current.keys.push({
                         image: pictoPath, label, value, isAction: false,
                         isPicto: true, pictoPath, pictoLabel, pictoUrl, pictoCategory, pictoWritesImage
@@ -3768,11 +3782,53 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return left.length ? out : text;
         }
 
+        const PICTO_FILLER = new Set(['agora', 'tambem', 'mais', 'tudo', 'todos', 'todas', 'todo', 'toda', 'nas', 'nos', 'em', 'como', 'ao', 'aos', 'tecla', 'teclas', 'palavra', 'palavras', 'pictograma', 'pictogramas', 'imagem', 'imagens', 'arasaac', 'sem', 'ja', 'existentes', 'existente']);
+        const PICTO_ALL_RX = [
+            /\btod[oa]s?\s+(?:as\s+|os\s+)?(?:teclas?|palavras?|letras?|elementos?)\b/,
+            /\bteclado\s+(?:todo|inteiro|completo)\b/,
+            /\b(?:tudo|tod[oa]s?)\s+(?:em|com|como)\s+(?:pictograma|imagem|imagen)/,
+        ];
+        const PICTO_KIND_RX = /\b(?:letras?|numeros?|simbolos?|acentos?|vogais|consoantes|alfabeto)\b/;
+        const ADD_VERB_RX = /^(?:adicion|acrescent|inclu|insir|inser|colo[cq]|poe|ponh|cri[ae]|met[ae]|quer|faz|fac|gere?|gera)\w*/;
+
+        function pictoTargetKeys(sections, message, prevSections) {
+            const all = [];
+            for (const section of sections) {
+                for (const k of section.keys) {
+                    if (k.isAction || k.isPicto || k.isPrediction) continue;
+                    all.push(k);
+                }
+            }
+            if (!prevSections || !prevSections.some(s => s.keys.length)) return all;
+            const text = normalizeText(message);
+            if (PICTO_ALL_RX.some(rx => rx.test(text))) return all;
+            const idOf = k => normalizeText(k.value || k.label || k.image || '');
+            const known = new Set();
+            for (const s of prevSections) {
+                for (const k of s.keys) {
+                    if (!k.isAction && !k.isPrediction) known.add(idOf(k));
+                }
+            }
+            const residual = text.split(/[^a-z0-9]+/).filter(w => w && !MODEL_SCOPE_FILLER.has(w) && !PICTO_FILLER.has(w) && !ADD_VERB_RX.test(w)).join(' ');
+            const named = k => {
+                const id = idOf(k);
+                if (id.length < 2 || !residual) return false;
+                return new RegExp(`(?:^|[^a-z0-9])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:e?s)?(?![a-z0-9])`).test(residual);
+            };
+            const chosen = all.filter(k => !known.has(idOf(k)) || named(k));
+            if (chosen.length) return chosen;
+            if (!residual || PICTO_KIND_RX.test(residual)) {
+                const words = all.filter(k => (k.value || k.label || '').length > 1);
+                return PICTO_KIND_RX.test(residual) || !words.length ? all : words;
+            }
+            return [];
+        }
+
         function stripPictogramClause(text) {
             return text
-                .replace(/,?\s*com\s+pictogramas?\s*$/gi, '')
-                .replace(/,?\s*com\s+imagens?\s*$/gi, '')
-                .replace(/,?\s*imagens?\s+arasaac\s*$/gi, '')
+                .replace(/,?\s*(?:com|em|como)\s+(?:um\s+)?pictogramas?\s*$/gi, '')
+                .replace(/,?\s*(?:com|em|como)\s+(?:uma\s+)?imag(?:em|ens)\s*$/gi, '')
+                .replace(/,?\s*imag(?:em|ens)\s+arasaac\s*$/gi, '')
                 .replace(/\s{2,}/g, ' ')
                 .trim();
         }
@@ -3890,7 +3946,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 .replace(/predi[cç][aã]o(?:\s+de)?\s+pictogramas?/g, '')
                 .replace(/previs(?:[aã]o|[oõ]es)\s+de\s+pictogramas?/g, '')
                 .replace(/pictogramas?\s+preditos?/g, '');
-            const wantPictos = /pictograma|com\s+imagens?|com\s+pictogramas?|imagens?\s+arasaac/.test(normForPictoCheck);
+            const wantPictos = /pictograma|(?:com|em|como)\s+(?:uma\s+)?imag(?:em|ens)|imag(?:em|ens)\s+arasaac/.test(normForPictoCheck);
             // Por omissão, uma tecla com pictograma MOSTRA a imagem mas ESCREVE A
             // PALAVRA ao ser premida (Escrita de Texto, no manual do Eugénio). Só
             // se o pedido usar um verbo explícito ("escrever"/"inserir" + "imagem"/
@@ -4026,7 +4082,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 const decoder = new TextDecoder('iso-8859-1');
                 const tecText = decoder.decode(arrayBuffer);
 
-                const llmSections = joinSpelledWords(mergeSplitPhrases(parseTec(tecText), message), message);
+                const llmSections = joinSpelledWords(mergeSplitPhrases(parseTec(tecText), message, memoryOn ? currentPreviewSections : null), message);
                 const themed = thematicWordRequest(message);
                 let themedFailed = false;
                 if (themed) {
@@ -4070,13 +4126,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     // o contador refletir o total certo desde a primeira mensagem 
                     // sem isto, "0/0" apareceria por uma fração de segundo antes do
                     // total verdadeiro ser conhecido.
-                    const pictoTargets = [];
-                    for (const section of sections) {
-                        for (const k of section.keys) {
-                            if (k.isAction || k.isPicto || k.isPrediction) continue;
-                            pictoTargets.push(k);
-                        }
-                    }
+                    const pictoTargets = pictoTargetKeys(sections, message, memoryOn ? currentPreviewSections : null);
                     const total = pictoTargets.length;
                     let done = 0;
                     let found = 0;
