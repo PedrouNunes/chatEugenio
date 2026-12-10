@@ -74,6 +74,8 @@ RULES
 - Symbols are literal keys: TECLA TECLA_NORMAL @ @ @ 1 -1 -1
 - Brackets [ ] { } are literal keys, not actions: TECLA TECLA_NORMAL [ [ [ 1 -1 -1
 - Write accented characters directly (ã ç é), never escape sequences.
+- Copy every word exactly as the user wrote it, with the same accents:
+  avó and avô, pais and país are different keys. Never merge or drop one of them.
 - The examples above only show syntax: never copy their letters, digits or words
   unless the user asked for them.
 - Generate ONLY what the user asks for: letters (vogais = A E I O U), digits, symbols, words.

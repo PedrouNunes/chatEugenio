@@ -1364,6 +1364,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     conv.uploaded = uploadedKeyboard;
                     conv.wants = { ...currentWants };
                     conv.previewSections = currentPreviewSections;
+                    conv.kbdName = currentKbdName;
+                    conv.draftName = currentDraftName;
                 }
             } else {
                 const conv = {
@@ -1375,6 +1377,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     uploaded: uploadedKeyboard,
                     wants: { ...currentWants },
                     previewSections: currentPreviewSections,
+                    kbdName: currentKbdName,
+                    draftName: currentDraftName,
                 };
                 conversations.push(conv);
                 activeConvId = conv.id;
@@ -1418,6 +1422,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             currentPreviewSections = conv.previewSections || null;
             uploadedKeyboard = conv.uploaded || null;
             currentWants = conv.wants ? { ...conv.wants } : {};
+            currentKbdName = conv.kbdName || '';
+            currentDraftName = conv.draftName || '';
 
             document.getElementById('file-input').value = '';
             updateTurnCounter();
@@ -1503,6 +1509,51 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (a === b) return true;
             const plainA = normalizeText(a);
             return plainA === normalizeText(b) && (a === plainA || b === plainA);
+        }
+
+        function idIndex(entries) {
+            const exact = new Map();
+            const byPlain = new Map();
+            for (const [text, payload] of entries) {
+                if (!text) continue;
+                const id = keyIdentity(text);
+                if (!exact.has(id)) exact.set(id, payload);
+                const plain = normalizeText(id);
+                if (!byPlain.has(plain)) byPlain.set(plain, new Map());
+                if (!byPlain.get(plain).has(id)) byPlain.get(plain).set(id, payload);
+            }
+            return {
+                get(text) {
+                    if (!text) return null;
+                    const id = keyIdentity(text);
+                    if (exact.has(id)) return exact.get(id);
+                    const plain = normalizeText(id);
+                    const group = byPlain.get(plain);
+                    if (!group) return null;
+                    const cands = [...group].filter(([other]) => id === plain || other === plain);
+                    return cands.length === 1 ? cands[0][1] : null;
+                },
+                has(text) { return this.get(text) !== null; },
+                hasExact(text) { return !!text && exact.has(keyIdentity(text)); },
+            };
+        }
+
+        function escapeRx(t) {
+            return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        function keyMentioned(message, text, siblings = []) {
+            const id = keyIdentity(text);
+            if (id.length < 2) return false;
+            const wordRx = w => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRx(w)}(?:e?s)?(?![\\p{L}\\p{N}])`, 'u');
+            if (wordRx(id).test(keyIdentity(message))) return true;
+            const plain = normalizeText(id);
+            const clash = siblings.some(o => {
+                const oid = keyIdentity(o);
+                return oid !== id && normalizeText(oid) === plain;
+            });
+            if (clash) return false;
+            return wordRx(plain).test(normalizeText(message));
         }
 
         function findSameKey(map, id) {
@@ -1643,6 +1694,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         // alfabeto, acentos PT-PT) o resultado é sempre o mesmo, independentemente
         // do que o modelo tenha produzido - isto evita variações entre pedidos
         // idênticos e elimina teclas duplicadas ou não pedidas.
+        let turnRetired = new Set();
+
         function buildKeyboard(llmSections, description, prevWants = {}, prevSections = null) {
             const norm = normalizeText(description);
             // Palavras comuns que também são nomes de teclas ("no fim", "pode inserir")
@@ -1738,6 +1791,10 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // Letras: "remova a letra A" ou "sem a letra B"
             const letterExclRx = /\b(?:remov|retir|tir[ae]|elimin)\w*\s+(?:a\s+)?letra\s+([a-z])\b|\bsem\s+(?:a\s+)?letra\s+([a-z])\b/gi;
             while ((_m = letterExclRx.exec(description)) !== null) excludedKeys.add((_m[1] || _m[2]).toUpperCase());
+            const bareLetterExclRx = /\b(?:[Rr]emov|[Rr]etir|[Tt]ir[ae]|[Ee]limin|[Aa]pag)\p{L}*\s+((?:(?:a|o|as|os)\s+)?(?:(?:tecla|letra)s?\s+)?[A-Z](?:(?:\s*,\s*|\s+e\s+)(?:(?:a|o)\s+)?(?:(?:tecla|letra)\s+)?[A-Z])*)(?![\p{L}\d])/gu;
+            while ((_m = bareLetterExclRx.exec(description)) !== null) {
+                for (const l of _m[1].matchAll(/(?<![\p{L}])[A-Z](?![\p{L}])/gu)) excludedKeys.add(l[0]);
+            }
 
             // Símbolos: "remova o símbolo @" ou "sem o @" (só o símbolo imediato após a palavra)
             const symbolExclRx = /\b(?:remov|retir|tir[ae]|elimin)\w*\s+(?:o\s+|a\s+)?(?:s[ií]mbolo\s+)?([!@#$%&*()\_+\-=\[\]{}.,;:?/\\|~<>])|\bsem\s+(?:o\s+|a\s+)?(?:s[ií]mbolo\s+)?([!@#$%&*()\_+\-=\[\]{}.,;:?/\\|~<>])/gi;
@@ -1842,6 +1899,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 ...(descLetters.match(LETTER_LIST_RX) || [''])[0].matchAll(/\b[A-Z]\b/g),
                 ...descLetters.matchAll(/\b[Ll]etras?\s+([A-Z])\b/g),
                 ...descLetters.matchAll(/\b(?:o|a)\s+([A-Z])\b/g),
+                ...descLetters.matchAll(/\b(?:[Aa]dicion|[Aa]crescent|[Ii]nclu|[Cc]oloc|[Pp][oõ]e|[Pp]onh|[Ii]nsir|[Ii]nser)\p{L}*\s+([A-Z])\b/gu),
             ].map(m => (m[1] || m[0]).toUpperCase()).concat(letterRange.letters);
             const listedLetters = mentionedLetters.length && !REMOVE_RX.test(norm) && !/vogais?|consoantes?/.test(normCat)
                 ? [...new Set(mentionedLetters)]
@@ -2195,6 +2253,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // com memória ligada, o modelo reintroduza a versão em texto de uma palavra
             // já promovida a pictograma numa ronda anterior, e ela "vença" por engano
             // só por ter aparecido primeiro na resposta.
+            const askedWords = new Set(explicitWordList(description).map(normalizeText));
             const othersCandidates = allKeysForOthers.filter(k => {
                 if (isDigitKey(k) || isLetterKey(k) || isAccentKey(k) || isSymbolKey(k)) return false;
                 if (k.isAction && recognizedActionValues.has(k.value)) return false;
@@ -2202,17 +2261,65 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 if (recognizedActionValuesLower.has((k.value || '').toLowerCase())) return false;
                 if (recognizedActionValuesLower.has((k.image || '').toLowerCase())) return false;
                 if (isStrayAccentChar(k) || isNoiseWordKey(k) || isMisalignedActionDuplicate(k) || isPredictionTriggerWordDuplicate(k)) return false;
+                const plainValue = normalizeText((k.value || '').trim());
+                if (CATEGORY_NOISE.has(plainValue) && !askedWords.has(plainValue) && !new RegExp(`\\b(?:palavra|tecla)s?\\s+["“«]?${plainValue}\\b`).test(norm)) return false;
+                if (turnRetired.size && turnRetired.has(keyIdentity(k.pictoLabel || k.label || k.value || '')) && !askedWords.has(normalizeText((k.value || '').trim()))) return false;
                 return true;
             });
+            const distinctIds = knownWordIds(description, prevSections);
             const otherById = new Map();
             for (const k of othersCandidates) {
                 const id = keyIdentity(`${k.value || ''}|${k.label || ''}`);
-                const [sameId, existing] = findSameKey(otherById, id) || [id, null];
+                let [sameId, existing] = findSameKey(otherById, id) || [id, null];
+                if (existing && sameId !== id && distinctIds.has(keyIdentity(k.value || '')) && distinctIds.has(keyIdentity(existing.value || ''))) {
+                    [sameId, existing] = [id, null];
+                }
                 if (!existing || (k.isPicto && !existing.isPicto)) {
                     otherById.set(sameId, k);
                 }
             }
             const others = [...otherById.values()];
+
+            if (prevSections) {
+                const textKey = k => k.pictoLabel || k.label || k.value || k.image || '';
+                const isCarryWord = k => !k.isAction && !k.isPrediction && !isDigitKey(k) && !isLetterKey(k) && !isAccentKey(k) && !isSymbolKey(k) && textKey(k).length > 1;
+                const additive = /\b(?:adicion|acrescent|inclu|insir|inser|coloc|coloqu|poe\b|ponh|junt|met[ae]\b|tambem\b)|pictograma|imag(?:em|ens)/.test(norm)
+                    && !/\b(?:so\b(?!\s+com)|apenas\b(?!\s+com)|somente|deix|substitu|limp|recome|reduz|vez\b)|do\s+zero|de\s+novo/.test(norm);
+                const removing = /\b(?:remov|retir|tir[ae]\b|elimin|apag|troc|troqu|mud|alter|renome|sem\b)/.test(norm);
+                const prevWords = prevSections.flatMap(sec => sec.keys).filter(isCarryWord);
+                const siblings = prevWords.map(textKey);
+                const present = idIndex(others.flatMap(k => [k.value, k.label, k.image, k.pictoLabel].filter(Boolean).map(t => [t, k])));
+                const askedIds = new Set(explicitWordList(description).map(keyIdentity));
+                const plainCount = new Map();
+                for (const k of prevWords) {
+                    const p = normalizeText(textKey(k));
+                    plainCount.set(p, (plainCount.get(p) || 0) + 1);
+                }
+                const ambiguous = new Set();
+                if (additive) {
+                    prevWords.forEach((k, idx) => {
+                        const t = textKey(k);
+                        if (present.hasExact(t) || present.hasExact(k.value || '')) return;
+                        const loose = present.get(t);
+                        if (loose && plainCount.get(normalizeText(t)) < 2) {
+                            if (!loose.isPicto && keyIdentity(loose.value || '') === normalizeText(loose.value || '') && !askedIds.has(keyIdentity(loose.value || ''))) {
+                                loose.value = k.value;
+                                loose.label = k.label;
+                                loose.image = k.image;
+                            }
+                            return;
+                        }
+                        if (removing && keyMentioned(description, t, siblings)) return;
+                        if (loose) ambiguous.add(normalizeText(t));
+                        others.splice(Math.min(idx, others.length), 0, k);
+                    });
+                }
+                for (let i = others.length - 1; i >= 0; i--) {
+                    const t = textKey(others[i]);
+                    if (prevWords.includes(others[i]) || !ambiguous.has(normalizeText(t))) continue;
+                    if (keyIdentity(t) === normalizeText(t) && !askedIds.has(keyIdentity(t))) others.splice(i, 1);
+                }
+            }
 
             const sections = [];
             // Predição vem primeiro, é a ordem observada em Qwerty.tec real do Eugénio.
@@ -2254,13 +2361,25 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         // identidade usada é o value/image, campo mais estável, normalmente igual
         // nas duas variantes mesmo quando a etiqueta diverge. Entre duplicatas,
         // fica a de etiqueta mais curta, a mais provável de ser a versão limpa.
-        function dedupThematicDuplicates(sections) {
+        function knownWordIds(description, prevSections) {
+            const ids = new Set(explicitWordList(description).map(keyIdentity));
+            for (const sec of prevSections || []) {
+                for (const k of sec.keys) {
+                    if (!k.isAction && !k.isPrediction && (k.value || '').length > 1) ids.add(keyIdentity(k.value));
+                }
+            }
+            return ids;
+        }
+
+        function dedupThematicDuplicates(sections, description = '', prevSections = null) {
+            const askedIds = knownWordIds(description, prevSections);
             for (const section of sections) {
                 const byId = new Map();
                 for (const k of section.keys) {
                     if (k.isAction || k.isPrediction) continue;
                     const id = keyIdentity(k.value || k.image || '');
-                    const [sameId, existing] = findSameKey(byId, id) || [id, null];
+                    let [sameId, existing] = findSameKey(byId, id) || [id, null];
+                    if (existing && sameId !== id && askedIds.has(id) && askedIds.has(sameId)) [sameId, existing] = [id, null];
                     if (!existing || (k.label || '').length < (existing.label || '').length) {
                         byId.set(sameId, k);
                     }
@@ -2287,10 +2406,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const text = normalizeText(stripPictogramClause(description)).replace(/\b(?:ao|no|na)\s+(?:teclado|fim|final|inicio|linha|grupo)\b.*$/, '');
             const parts = text.split(/\s*(?:,|;|\be\b)\s*/).map(p => p.trim()).filter(Boolean);
             if (!parts.length) return sections;
-            const known = new Set();
-            for (const s of prevSections || []) {
-                for (const k of s.keys) known.add(normalizeText(k.image || k.value || ''));
-            }
+            const known = idIndex((prevSections || []).flatMap(s => s.keys.map(k => [k.image || k.value || '', true])));
             const plain = k => k && !k.isAction && !k.isPrediction && !k.isPicto && k.image && k.image.length > 1 && !/\s/.test(k.image);
             const listLead = /(?:^|\s)(?:com|de|das|dos|teclas?|palavras?|teclado)$/;
             const askLead = /(?:^|\s)(?:tecla|palavra|frase|adicion\w*|acrescent\w*|inclu\w*|insir\w*|inser\w*|colo[cq]\w*|ponh\w*|cri[ae]\w*)$/;
@@ -2299,7 +2415,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     for (const n of [4, 3, 2]) {
                         const group = section.keys.slice(i, i + n);
                         if (group.length < n || !group.every(plain)) continue;
-                        if (group.every(k => known.has(normalizeText(k.image)))) continue;
+                        if (group.every(k => known.has(k.image))) continue;
                         const phrase = group.map(k => normalizeText(k.image)).join(' ');
                         const found = parts.some(p => {
                             if (p === phrase) return true;
@@ -2351,21 +2467,27 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return sections;
         }
 
-        const WORD_REMOVAL_RX = /\b(?:remov|retir|tir[ae]|elimin|apag|troc|substitu|mud|sem)\w*/;
+        const CATEGORY_NOISE = new Set(['letra', 'letras', 'tecla', 'teclas', 'alfabeto', 'teclado', 'palavra', 'palavras', 'pictograma', 'pictogramas', 'texto', 'imagem', 'imagens', 'numero', 'numeros', 'vogal', 'vogais', 'consoante', 'consoantes']);
+        const WORD_REMOVAL_RX = /\b(?:(?:remov|retir|tir[ae]|elimin|apag|troc|substitu|mud)\w*|sem\b)/;
         const WORD_CATEGORY_RX = /\b(?:letras?|numeros?|acentos?|simbolos?|caracteres?|pictogramas?|imag(?:em|ens)|teclas?|botao|botoes|predicao|vogais|consoantes|alfabeto|linhas?|colunas?)\b/;
+
+        const LIST_ITEM_VERB_RX = /^(?:adicion|acrescent|inclu[ai]|insir|inser[ei]|coloc|coloqu|poe\b|ponh|remov|retir|tir[ae]\b|elimin|apag|troc|troqu|substitu|mud[ae]\b|alter|renome)/;
+        const LIST_ITEM_STOP_RX = /^(?:de|do|da|dos|das|com|sem|para|em|no|na|nos|nas|que|e|ou|um|uma|o|a|os|as|cada|todas?|todos?|especiais|especial|funcao|numericas?|numericos?|setas?)\b/;
 
         // "as palavras casa, mesa e sol": lista explícita no pedido
         function explicitWordList(description) {
             const text = stripPictogramClause(description);
             if (WORD_REMOVAL_RX.test(normalizeText(text))) return [];
-            const m = text.match(/\bpalavras?\s*(?::|como|tipo)?\s*([^.!?\n]+)/i);
+            const m = text.match(/\b(?:palavras?\s*(?::|como|tipo)?|(?:as|a|uma|umas|duas|tr[eê]s|quatro|cinco|outras?|nov[ao]s?|seguintes)\s+teclas?\b\s*:?|teclas?\s*:)\s*(?:(?:chamad[ao]s?|com\s+(?:o\s+)?nome|de\s+nome)\s+)?([^.!?\n]+)/i);
             if (!m) return [];
             let rest = m[1].replace(/\b(?:ao|no|na)\s+(?:teclado|fim|final|inicio|linha|grupo)\b.*$/i, '').trim();
             if (/^(?:do|da|dos|das|de|sobre|relacionad|comuns?|simples|basic|dia|que|para|mais|diferentes|variad|essenciais|importantes|uteis|frequentes|usad)/.test(normalizeText(rest))) return [];
             const words = [];
+            rest = rest.replace(/,?\s+(?:com|em|como|sem)\s+(?:um\s+|uma\s+|o\s+|a\s+)?(?:pictogramas?|imag(?:em|ens))\b.*$/i, '');
             for (const item of rest.split(/\s*[,;]\s*|\s+e\s+/i).map(x => x.trim()).filter(Boolean)) {
                 const n = normalizeText(item);
                 if (/\d/.test(n) || WORD_CATEGORY_RX.test(n) || !/^\p{L}[\p{L}'-]*(?: \p{L}[\p{L}'-]*){0,2}$/u.test(item)) break;
+                if (item.length < 2 || LIST_ITEM_STOP_RX.test(n) || LIST_ITEM_VERB_RX.test(n) || ACTION_DEFS.some(a => a.rx.test(n))) break;
                 words.push(item);
             }
             return words;
@@ -2376,9 +2498,10 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         function addMissingExplicitWords(sections, description) {
             const words = explicitWordList(description);
             if (!words.length) return sections;
-            const have = new Set();
-            for (const sec of sections) for (const k of sec.keys) for (const f of [k.value, k.label, k.image]) if (f) have.add(normalizeText(f));
-            const missing = words.filter(w => !have.has(normalizeText(w)));
+            const entries = [];
+            for (const sec of sections) for (const k of sec.keys) for (const f of [k.value, k.label, k.image]) if (f) entries.push([f, true]);
+            const have = idIndex(entries);
+            const missing = words.filter(w => !have.has(w));
             if (missing.length) sections.push({ name: 'palavras', keys: missing.map(w => ({ image: w, label: w, value: w, isAction: false })) });
             return sections;
         }
@@ -2449,22 +2572,38 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             }
         }
 
-        function restorePictos(sections, prevSections) {
+        function restorePictos(sections, prevSections, description = '') {
             if (!prevSections) return;
-            const prev = new Map();
-            for (const s of prevSections) {
-                for (const k of s.keys) {
-                    if (!k.isPicto || !k.pictoPath) continue;
+            const askedIds = new Set(explicitWordList(description).map(keyIdentity));
+            const pictoEntries = [];
+            const prevEntries = [];
+            for (const sec of prevSections) {
+                for (const k of sec.keys) {
+                    if (k.isAction || k.isPrediction) continue;
                     for (const w of [k.value, k.label, k.pictoLabel]) {
-                        if (w && !prev.has(normalizeText(w))) prev.set(normalizeText(w), k);
+                        if (!w) continue;
+                        prevEntries.push([w, true]);
+                        if (k.isPicto && k.pictoPath) pictoEntries.push([w, k]);
                     }
                 }
             }
-            for (const s of sections) {
-                for (const k of s.keys) {
+            const withPicto = idIndex(pictoEntries);
+            const pictoIds = new Set(pictoEntries.map(([w]) => keyIdentity(w)));
+            const knownIds = new Set(prevEntries.map(([w]) => keyIdentity(w)));
+            for (const sec of sections) {
+                for (const k of sec.keys) {
                     if (k.isAction || k.isPicto || k.isPrediction) continue;
-                    const old = prev.get(normalizeText(k.value || k.label || ''));
+                    const text = k.value || k.label || '';
+                    const id = keyIdentity(text);
+                    if (knownIds.has(id) && !pictoIds.has(id)) continue;
+                    const old = withPicto.get(text);
                     if (!old) continue;
+                    if (!pictoIds.has(id) && askedIds.has(id)) continue;
+                    if (keyIdentity(old.value || '') !== id && normalizeText(old.value || '') === normalizeText(text)) {
+                        k.value = old.value;
+                        k.label = old.label;
+                        k.image = old.image;
+                    }
                     k.isPicto = true;
                     k.pictoPath = old.pictoPath;
                     k.pictoLabel = old.pictoLabel;
@@ -3009,7 +3148,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const approveBtn = document.createElement('button');
             approveBtn.className = 'btn-approve';
             approveBtn.textContent = '✅ Aprovado - Guardar no Eugénio';
-            approveBtn.onclick = () => openSaveModal(sections, approveBtn, suggestedName || currentKbdName);
+            approveBtn.onclick = () => openSaveModal(sections, approveBtn, suggestedName || currentKbdName || currentDraftName);
             actBar.appendChild(approveBtn);
 
             wrap.appendChild(actBar);
@@ -3132,6 +3271,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             currentPreviewSections = null;
             currentWants = {};
             currentKbdName = '';
+            currentDraftName = '';
             document.getElementById('file-input').value = '';
             messagesDiv.innerHTML = '';
             updateTurnCounter();
@@ -3235,6 +3375,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
             overlay._sections = sections;
             overlay._triggerBtn = triggerBtn;
+            overlay._suggested = suggestedName;
         }
 
         async function doSave(btn) {
@@ -3281,7 +3422,15 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 overlay.remove();
 
                 if (data.ok) {
+                    if (overlay._sections !== currentPreviewSections) {
+                        currentPreviewSections = overlay._sections;
+                        currentWants = {};
+                    }
                     currentKbdName = data.name.replace(/\.tec$/i, '');
+                    currentDraftName = '';
+                    for (const link of pendingLinks) {
+                        if (overlay._suggested && idIndex([[overlay._suggested, true]]).has(link.target)) link.key.value = data.name;
+                    }
                     addSystemMessage(`✅ "${data.name}" guardado em ${data.path}`);
 
                     overlay._triggerBtn.textContent = `✅ Guardado - ${data.name}`;
@@ -3371,6 +3520,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 conversationHistory = [];
                 currentWants = {};
                 currentPreviewSections = null;
+                currentDraftName = '';
                 currentKbdName = name.replace(/\.tec$/i, '');
                 uploadedKeyboard = null;
                 lastGeneratedTec = null;
@@ -3496,6 +3646,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 currentWants = {};
                 currentPreviewSections = null;
                 currentKbdName = '';
+                currentDraftName = '';
                 uploadedKeyboard = null;
                 lastGeneratedTec = null;
             }
@@ -3620,17 +3771,21 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         function findKeyRef(sections, ref) {
             const matchWith = fold => {
                 const target = fold(ref);
+                const hits = [];
                 for (const section of sections) {
                     for (let i = 0; i < section.keys.length; i++) {
                         const k = section.keys[i];
                         if (k.isPrediction) continue;
                         const candidates = [k.image, k.value, k.label, k.pictoLabel].filter(Boolean).map(fold);
-                        if (candidates.includes(target)) return { section, index: i };
+                        if (candidates.includes(target)) hits.push({ section, index: i });
                     }
                 }
-                return null;
+                return hits;
             };
-            return matchWith(keyIdentity) || matchWith(normalizeText);
+            const exact = matchWith(keyIdentity);
+            if (exact.length) return exact[0];
+            const loose = matchWith(normalizeText);
+            return loose.length === 1 ? loose[0] : null;
         }
 
         function cleanInsertedContent(raw) {
@@ -3675,21 +3830,25 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return { matched: true, ok: true };
         }
 
-        const SWAP_NOUN = '(?:(?:a|o)s?\\s+)?(?:(?:letra|tecla|palavra|s[ií]mbolo)s?\\s+)?';
-        const SWAP_PAIR_RX = new RegExp(`${SWAP_NOUN}([^,;.]+?)\\s+(?:pel[oa]s?|por)\\s+${SWAP_NOUN}([^,;.]+?)(?=\\s+e\\s+|\\s*[,;.]|\\s*$)`, 'y');
+        const SWAP_NOUN = '(?:(?:a|o)s?\\s+)?(?:(?:texto|nome|r[oó]tulo|etiqueta|letra|tecla|palavra|s[ií]mbolo)s?\\s+(?:d[aeo]s?\\s+)?)*';
+        const SWAP_PAIR_RX = new RegExp(`${SWAP_NOUN}([^,;.]+?)\\s+(?:pel[oa]s?|por(?!\\s+favor)|para)\\s+${SWAP_NOUN}([^,;.]+?)(?=\\s+e\\s+|\\s*[,;.]|\\s*$)`, 'y');
         const SWAP_AND_RX = /\s+e\s+/y;
+
+        const SWAP_NOT_TARGET_RX = /^(?:(?:o|a|os|as)\s+)?(?:fim|final|inicio|comeco|topo|fundo|minuscul|maiuscul|cima|baixo|esquerda|direita|primeir|ultim|posicao|lado|linha|grupo|cor\b|negrito|tamanho|antes|depois|frente|tras)/;
 
         function findSwaps(message) {
             const swaps = [];
             const spans = [];
-            for (const verb of message.matchAll(/(?:troc|troqu|substitu)\w*\s+/gi)) {
+            for (const verb of message.matchAll(/(?:troc|troqu|substitu|mud|alter|renome)\w*\s+/gi)) {
                 let pos = verb.index + verb[0].length;
                 const start = verb.index;
                 for (; ;) {
                     SWAP_PAIR_RX.lastIndex = pos;
                     const m = SWAP_PAIR_RX.exec(message);
                     if (!m) break;
-                    swaps.push({ from: m[1], to: m[2] });
+                    const head = m[0].slice(0, m[0].indexOf(m[1]));
+                    if (SWAP_NOT_TARGET_RX.test(normalizeText(m[2].trim()))) break;
+                    swaps.push({ from: m[1], to: m[2], rename: /^(?:mud|alter|renome)/i.test(verb[0]) || /\b(?:texto|nome|r[oó]tulo|etiqueta)\b/i.test(head) });
                     pos += m[0].length;
                     SWAP_AND_RX.lastIndex = pos;
                     const next = SWAP_AND_RX.exec(message);
@@ -3708,12 +3867,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (!swaps.length || !currentPreviewSections) return { matched: false };
             const unquote = t => t.trim().replace(/^["“«]|["”»]$/g, '');
             const pairs = [];
+            const retired = [];
             for (const sw of swaps) {
                 const from = findKeyRef(currentPreviewSections, unquote(sw.from));
                 if (!from) return { matched: false };
-                pairs.push({ from, to: unquote(sw.to) });
+                pairs.push({ from, to: unquote(sw.to), rename: sw.rename });
             }
-            for (const { from, to } of pairs) {
+            for (const { from, to, rename } of pairs) {
                 const old = from.section.keys[from.index];
                 const clash = findKeyRef(currentPreviewSections, to);
                 if (clash && clash.section.keys[clash.index] !== old) {
@@ -3723,10 +3883,17 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 if (/^[A-Za-z]$/.test(to) && /^[A-Za-z]$/.test(old.image || '')) {
                     const upper = old.image === old.image.toUpperCase();
                     swapped = makeKey(upper ? to.toUpperCase() : to.toLowerCase(), old.value === old.value.toUpperCase() ? to.toUpperCase() : to.toLowerCase(), old.label === old.label.toUpperCase() ? to.toUpperCase() : to.toLowerCase());
+                } else if (rename && old.isPicto) {
+                    swapped = { ...old, label: to, value: to, pictoLabel: to };
                 } else {
                     swapped = buildLiteralOrActionKey(to);
+                    if (old.isPicto && !swapped.isAction) {
+                        swapped.wantPicto = true;
+                        swapped.pictoWritesImage = old.pictoWritesImage;
+                    }
                 }
                 from.section.keys[from.index] = swapped;
+                retired.push(keyIdentity(old.pictoLabel || old.label || old.value || ''));
                 const excluded = new Set(currentWants.excludedKeys || []);
                 if (old.isAction) {
                     currentWants.actionValues = (currentWants.actionValues || []).filter(v => v !== old.value);
@@ -3740,7 +3907,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             let rest = message;
             for (const [a, z] of [...spans].reverse()) rest = rest.slice(0, a) + ' ' + rest.slice(z);
             rest = rest.replace(/\s+/g, ' ').trim().replace(/^(?:e|,|;)\s+/i, '').replace(/(?:\s+e)?[\s.,;!?]*$/i, '').trim();
-            return { matched: true, ok: true, rest: /^[\s.,;!?]*$/.test(rest) ? '' : rest };
+            return { matched: true, ok: true, retired, rest: /^[\s.,;!?]*$/.test(rest) ? '' : rest };
         }
 
         // Remove a cláusula de pictogramas do texto antes de enviar ao modelo.
@@ -3802,33 +3969,34 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (!prevSections || !prevSections.some(s => s.keys.length)) return all;
             const text = normalizeText(message);
             if (PICTO_ALL_RX.some(rx => rx.test(text))) return all;
-            const idOf = k => normalizeText(k.value || k.label || k.image || '');
-            const known = new Set();
-            for (const s of prevSections) {
-                for (const k of s.keys) {
-                    if (!k.isAction && !k.isPrediction) known.add(idOf(k));
+            const textOf = k => k.value || k.label || k.image || '';
+            const prevEntries = [];
+            for (const sec of prevSections) {
+                for (const k of sec.keys) {
+                    if (!k.isAction && !k.isPrediction) prevEntries.push([textOf(k), true]);
                 }
             }
-            const residual = text.split(/[^a-z0-9]+/).filter(w => w && !MODEL_SCOPE_FILLER.has(w) && !PICTO_FILLER.has(w) && !ADD_VERB_RX.test(w)).join(' ');
-            const named = k => {
-                const id = idOf(k);
-                if (id.length < 2 || !residual) return false;
-                return new RegExp(`(?:^|[^a-z0-9])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:e?s)?(?![a-z0-9])`).test(residual);
-            };
-            const chosen = all.filter(k => !known.has(idOf(k)) || named(k));
+            const known = idIndex(prevEntries);
+            const siblingTexts = [...all.map(textOf), ...prevEntries.map(e => e[0])];
+            const residual = keyIdentity(message).split(/[^\p{L}\p{N}]+/u).filter(w => {
+                const n = normalizeText(w);
+                return n && !MODEL_SCOPE_FILLER.has(n) && !PICTO_FILLER.has(n) && !ADD_VERB_RX.test(n);
+            }).join(' ');
+            const named = k => residual && keyMentioned(residual, textOf(k), siblingTexts);
+            const chosen = all.filter(k => !known.has(textOf(k)) || named(k));
             if (chosen.length) return chosen;
-            if (!residual || PICTO_KIND_RX.test(residual)) {
+            if (!residual || PICTO_KIND_RX.test(normalizeText(residual))) {
                 const words = all.filter(k => (k.value || k.label || '').length > 1);
-                return PICTO_KIND_RX.test(residual) || !words.length ? all : words;
+                return PICTO_KIND_RX.test(normalizeText(residual)) || !words.length ? all : words;
             }
             return [];
         }
 
         function stripPictogramClause(text) {
             return text
-                .replace(/,?\s*(?:com|em|como)\s+(?:um\s+)?pictogramas?\s*$/gi, '')
-                .replace(/,?\s*(?:com|em|como)\s+(?:uma\s+)?imag(?:em|ens)\s*$/gi, '')
-                .replace(/,?\s*imag(?:em|ens)\s+arasaac\s*$/gi, '')
+                .replace(/,?\s*(?:com|em|como)\s+(?:um\s+)?pictogramas?[\s.!]*$/gi, '')
+                .replace(/,?\s*(?:com|em|como)\s+(?:uma\s+)?imag(?:em|ens)[\s.!]*$/gi, '')
+                .replace(/,?\s*imag(?:em|ens)\s+arasaac[\s.!]*$/gi, '')
                 .replace(/\s{2,}/g, ' ')
                 .trim();
         }
@@ -3876,14 +4044,339 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             throw lastErr;
         }
 
+        const KBD_VERBS = '(?:acrescent|adicion|inclu|coloc|ponh|insir|inser|remov|retir|tir[ae]|elimin|apag|troc|troqu|mud|alter|substitu|renome|cri[ae]|p[oõ]e)\\w*';
+        const HOST_SKIP = '(?:de|com|que|para|atual|anterior|nov[oa]|acima|seguinte|mesmo|em|onde|do|da|deste|desse|este|esse|aberto)';
+        const KBD_NAME_RX = /\b(?:com\s+(?:o\s+)?(?:nome|t[ií]tulo)|chamad[oa]|intitulad[oa]|de\s+nome)\s*[:=]?\s*(?:["“«]([^"”»]+)["”»]|((?:(?!(?:com|e|que|para|onde|contendo|incluindo|sem|cada|tod[oa]s?)(?![\p{L}]))[^\s,;.]+\s*){1,3}))/giu;
+        const KBD_HOST_RX = new RegExp(`(?:^|[.!?;]\\s+|,\\s*|\\be\\s+|(?<=\\b${KBD_VERBS}\\s))(?:no|do|ao|para\\s+o|dentro\\s+do)\\s+teclado\\s+(?!${HOST_SKIP}(?![\\p{L}]))(?:chamado\\s+|intitulado\\s+)?(?:["“«]([^"”»]+)["”»]|((?:(?!(?:${KBD_VERBS}|uma?|nova)(?![\\p{L}]))[^\\s,;.:!?]+\\s*){1,3}))(?:\\s*[,:;]|(?=\\s+${KBD_VERBS}|\\s+(?:(?:uma?|a|o)\\s+)?(?:nova\\s+)?(?:tecla|liga[cç][aã]o|atalho|link)(?![\\p{L}])))`, 'giu');
+        const KBD_HOST_CAP_RX = /(?:^|[.!?;]\s+|,\s*|\be\s+)(?:[Nn]o|[Dd]o|[Aa]o|[Pp]ara\s+o|[Dd]entro\s+do)\s+teclado\s+(?:d[aoe]s?\s+)?(\p{Lu}[^\s,;.:!?]*(?:\s+[^\s,;.:!?]+){0,4}?)\s*[,:;]/gu;
+        const KBD_OPEN_RX = /(?:^|[.!?;]\s+|,\s*)(?:abr[ae]|abrir|carreg\p{L}*|edit[ae]\p{L}*|us[ae]|pegue|pega)\s+(?:o\s+)?teclado\s+(?:["“«'‘]([^"”»'’]+)["”»'’]|((?:(?!(?:e|com|que|para|de|do|da)(?![\p{L}]))[^\s,;.:!?]+)(?:\s+(?!(?:e|com|que|para)(?![\p{L}]))[^\s,;.:!?]+){0,2}))\s*(?:,\s*|\s+e\s+)/giu;
+        const KBD_NAMED_RX = /\b(?:[Cc]ri|[Ff]a[cz]|[Gg]er|[Qq]uer|[Pp]repar|[Mm]ont)\p{L}*\s+(?:o|um)\s+(?:novo\s+)?teclado\s+(?:["“«]([^"”»]+)["”»]|(\p{Lu}[\p{L}\d'-]*(?:\s+\p{Lu}[\p{L}\d'-]*){0,2}))(?=\s*[,:]?\s+com\b)/u;
+        const NOT_A_NAME_RX = /^(?:numeric|alfabetic|qwerty|azerty|abc|simples|basic|grande|pequen|nov[oa]|complet)/;
+        const NEW_KBD_RX = /^(?:por\s+favor[,\s]+)?(?:(?:pode|podes|consegue|consegues)\s+)?(?:cri[ae]r?|faz(?:er)?|gera(?:r)?|constr[oó]i|monta(?:r)?|prepara(?:r)?|desenha(?:r)?|quero|queria|preciso\s+de|gostava\s+de)\w*\s+(?:criar\s+|fazer\s+|ter\s+)?(?:para\s+mim\s+)?(?:um\s+(?:novo\s+)?|o\s+novo\s+|outro\s+)teclado\b/;
+        const NAMED_START_RX = /^(?:por\s+favor[,\s]+)?(?:(?:pode|podes|consegue|consegues)\s+)?(?:cri[ae]r?|faz(?:er)?|gera(?:r)?|constr[oó]i|monta(?:r)?|prepara(?:r)?|quero|queria)\w*\s+(?:criar\s+|fazer\s+)?(?:o|um)\s+(?:novo\s+)?teclado\b/;
+        const LINK_NAME = '(?:["“«]([^"”»]+)["”»]|((?:(?!e(?![\\p{L}]))[^\\s,.;!?]+)(?:\\s+(?!e(?![\\p{L}]))[^\\s,.;!?]+){0,2}))';
+        const LINK_KEY_RX = new RegExp(`\\btecla\\s+(?:(?:de|chamada|com\\s+(?:o\\s+)?nome)\\s+)?(?:(?:["“«]([^"”»]+)["”»]|((?:(?!\\btecla\\b).)+?))\\s+)?(?:que\\s+(?:abr|lig|v[aá]|vai|lev|mud|troc|troqu|aced|cham)\\p{L}*|para\\s+(?:abrir|ir|aceder|mudar))(?:\\s+(?:para|ao?|à)(?![\\p{L}]))?(?:\\s+o)?\\s+teclado\\s+${LINK_NAME}`, 'iu');
+        const LINK_NOUN_RX = new RegExp(`\\b(?:uma\\s+|um\\s+)?(?:liga[cç][aã]o|atalho|link)\\s+(?:para|ao?|à)(?:\\s+o)?\\s+teclado\\s+${LINK_NAME}`, 'iu');
+        const LINK_LEAD_RX = /(?:,\s*)?(?:\be\s+)?(?:depois\s+)?(?:acrescent|adicion|inclu|coloc|ponh|p[oõ]e|insir|inser|cri|junt|met)\p{L}*\s+(?:(?:tamb[eé]m|ainda)\s+)?(?:(?:uma?|a|o)\s+)?(?:nov[oa]\s+)?$/iu;
+
+        function tidyRequest(t) {
+            return t.replace(/\s+([,.;:!?])/g, '$1').replace(/([,;:])\s*([.!?])/g, '$2').replace(/^[\s,;:.]+/, '').replace(/^e\s+/i, '').replace(/[\s,;:]+$/, '').replace(/\s{2,}/g, ' ').trim();
+        }
+
+        function allHosts(text) {
+            const found = [];
+            for (const rx of [KBD_HOST_RX, KBD_HOST_CAP_RX, KBD_OPEN_RX]) {
+                for (const m of text.matchAll(rx)) {
+                    const name = (m[1] || m[2] || '').trim().replace(/^['‘"“«]|['’"”»]$/g, '').trim();
+                    if (name && !new RegExp(`^${HOST_SKIP}$`, 'i').test(name)) found.push({ index: m.index, match: m[0], name });
+                }
+            }
+            found.sort((a, b) => a.index - b.index || b.match.length - a.match.length);
+            return found.filter((h, i) => !i || h.index >= found[i - 1].index + found[i - 1].match.length);
+        }
+
+        function findHost(text) {
+            return allHosts(text)[0] || null;
+        }
+
+        function keyboardNameClause(text) {
+            for (const m of text.matchAll(KBD_NAME_RX)) {
+                const before = text.slice(0, m.index);
+                const at = before.search(/\bteclado\b(?![\s\S]*\bteclado\b)/i);
+                if (at < 0 || /\btecla\b|[.!?;]/i.test(before.slice(at + 7))) continue;
+                return { index: m.index, length: m[0].length, name: (m[1] || m[2]).trim() };
+            }
+            return null;
+        }
+
+        function namedKeyboard(text) {
+            const m = text.match(KBD_NAMED_RX);
+            if (!m) return null;
+            const name = (m[1] || m[2]).trim();
+            if (!m[1] && NOT_A_NAME_RX.test(normalizeText(name))) return null;
+            const offset = m[1] ? m[0].search(/["“«]/) : m[0].length - m[2].length;
+            return { name, index: m.index + offset, length: m[0].length - offset };
+        }
+
+        function stripKeyboardNames(text) {
+            let out = text;
+            const clause = keyboardNameClause(out) || namedKeyboard(out);
+            if (clause) out = out.slice(0, clause.index) + ' ' + out.slice(clause.index + clause.length);
+            for (const host of allHosts(out).reverse()) {
+                out = out.slice(0, host.index) + (/^[.!?;]\s/.test(host.match) ? host.match[0] + ' ' : ' ') + out.slice(host.index + host.match.length);
+            }
+            return tidyRequest(out);
+        }
+
+        function hasContentWords(text) {
+            return normalizeText(text).split(/[^a-z0-9]+/).some(w => w && !MODEL_SCOPE_FILLER.has(w) && !ADD_VERB_RX.test(w));
+        }
+
+        function findLink(text) {
+            const hits = [];
+            const k = text.match(LINK_KEY_RX);
+            if (k) hits.push({ index: k.index, end: k.index + k[0].length, label: (k[1] || k[2] || '').trim(), target: (k[3] || k[4] || '').trim() });
+            const n = text.match(LINK_NOUN_RX);
+            if (n) hits.push({ index: n.index, end: n.index + n[0].length, label: '', target: (n[1] || n[2] || '').trim() });
+            const hit = hits.filter(h => h.target).sort((a, b) => a.index - b.index)[0];
+            if (!hit) return null;
+            if (!hit.label || hit.label.split(/\s+/).length > 4 || new RegExp('\\b' + KBD_VERBS, 'i').test(normalizeText(hit.label))) hit.label = hit.target;
+            return hit;
+        }
+
+        function planRequest(raw) {
+            const clause = keyboardNameClause(raw) || namedKeyboard(raw);
+            const createName = clause ? clause.name : '';
+            const link = findLink(raw);
+            if (!link) {
+                const host = findHost(raw);
+                const hostName = host ? host.name : '';
+                const body = stripKeyboardNames(raw) || raw;
+                const norm = normalizeText(raw).trim();
+                const startsNew = (NEW_KBD_RX.test(norm) || (!!createName && NAMED_START_RX.test(norm))) && !hostName;
+                return { raw, createName, hostName, link: null, body, startsNew };
+            }
+            const head = raw.slice(0, link.index);
+            const lead = head.match(LINK_LEAD_RX);
+            const linkStart = lead ? link.index - lead[0].length : link.index;
+            const hosts = allHosts(raw).filter(h => h.index < link.index);
+            const host = hosts[hosts.length - 1] || null;
+            let pre = host ? raw.slice(0, host.index) : raw.slice(0, linkStart);
+            let hostEdit = host ? raw.slice(host.index + host.match.length, Math.max(linkStart, host.index + host.match.length)) : '';
+            let tail = raw.slice(link.end).replace(/^[\s.,;!?]+/, '');
+            if (tail && !hasContentWords(tail)) tail = '';
+            if (tail) {
+                tail = tail.replace(/^e\s+/i, '');
+                const leadVerb = lead && lead[0].match(/(?:acrescent|adicion|inclu|coloc|ponh|p[oõ]e|insir|inser|cri|junt|met)\p{L}*/iu);
+                if (!new RegExp('^' + KBD_VERBS, 'iu').test(normalizeText(tail)) && leadVerb) tail = leadVerb[0] + ' ' + tail;
+                hostEdit = hostEdit + ', ' + tail;
+            }
+            if (!host && pre && !NEW_KBD_RX.test(normalizeText(pre).trim()) && !createName) {
+                hostEdit = pre + ', ' + hostEdit;
+                pre = '';
+            }
+            hostEdit = tidyRequest(stripKeyboardNames(hostEdit).replace(/(?:[\s,]+(?:e|com))?(?:\s+(?:uma?|a|o))?[\s,]*$/i, ''));
+            return {
+                raw,
+                createName,
+                hostName: host ? host.name : '',
+                link: { label: link.label, target: link.target },
+                createRaw: tidyRequest(pre),
+                hostEdit: hasContentWords(hostEdit) ? hostEdit : '',
+            };
+        }
+
+        let currentDraftName = '';
+        let planEpoch = -1;
+        const pendingLinks = [];
+
+        function hasContext() {
+            return !!(currentPreviewSections && currentPreviewSections.some(s => s.keys.length)) || conversationHistory.length > 0 || !!uploadedKeyboard;
+        }
+
+        function startFresh() {
+            conversationHistory = [];
+            currentWants = {};
+            currentPreviewSections = null;
+            currentKbdName = '';
+            currentDraftName = '';
+            uploadedKeyboard = null;
+            lastGeneratedTec = null;
+            updateTurnCounter();
+        }
+
+        function sameName(a, b) {
+            return !!a && !!b && idIndex([[a, true]]).has(b);
+        }
+
+        function isCurrentKeyboard(name) {
+            return sameName(currentKbdName || currentDraftName, name);
+        }
+
+        function keyboardFileName(name) {
+            const safe = name.split('').filter(c => !'\\/:*?"<>|'.includes(c)).join('').trim().replace(/\.tec$/i, '').trim();
+            return (safe || 'teclado') + '.tec';
+        }
+
+        async function findKeyboardFile(name) {
+            try {
+                const res = await fetch('http://localhost:8000/list_keyboards');
+                const data = await res.json();
+                const files = (data && data.files) || [];
+                return idIndex(files.map(f => [f.replace(/\.tec$/i, ''), f])).get(name);
+            } catch (_) {
+                return null;
+            }
+        }
+
+        async function fetchKeyboardByName(name) {
+            const file = await findKeyboardFile(name);
+            if (!file) return null;
+            try {
+                const res = await fetch(`http://localhost:8000/load_keyboard?name=${encodeURIComponent(file)}`);
+                const data = await res.json();
+                if (!data.ok) return null;
+                return { name: file.replace(/\.tec$/i, ''), saved: true, sections: parseTec(data.content) };
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function activateKeyboard(kbd) {
+            startFresh();
+            currentPreviewSections = kbd.sections;
+            if (kbd.saved) currentKbdName = kbd.name;
+            else currentDraftName = kbd.name || '';
+            if (memoryOn && kbd.sections.some(s => s.keys.length)) {
+                const sanitized = sanitizeTecTextForModel(sectionsToTec(kbd.sections));
+                conversationHistory.push({ role: 'user', content: 'Aqui está um teclado de referência - continua a editar a partir dele conforme os próximos pedidos.' });
+                conversationHistory.push({ role: 'assistant', content: sanitized });
+                lastGeneratedTec = sanitized;
+                updateTurnCounter();
+            }
+        }
+
+        async function switchToKeyboard(name) {
+            const epoch = chatEpoch;
+            const found = await fetchKeyboardByName(name);
+            if (!found || epoch !== chatEpoch) return false;
+            activateKeyboard(found);
+            return true;
+        }
+
+        function currentKeyboard() {
+            if (!currentPreviewSections || !currentPreviewSections.some(s => s.keys.length)) return null;
+            return { name: currentKbdName || currentDraftName, saved: !!currentKbdName, sections: JSON.parse(JSON.stringify(currentPreviewSections)) };
+        }
+
+        async function runLinkPlan(raw, plan) {
+            const epoch = chatEpoch;
+            const { link } = plan;
+            let host = null;
+            const hostIsCreated = plan.hostName && plan.createName && sameName(plan.hostName, plan.createName);
+            if (plan.hostName && !hostIsCreated) {
+                host = isCurrentKeyboard(plan.hostName) ? currentKeyboard() : await fetchKeyboardByName(plan.hostName);
+                if (epoch !== chatEpoch) return;
+            }
+            const createsTarget = plan.createRaw && hasContentWords(plan.createRaw);
+            if (createsTarget) {
+                const sub = planRequest(plan.createRaw);
+                if (!sub.createName && sub.startsNew) sub.createName = link.target;
+                await runPlan(plan.createRaw, sub, raw);
+                if (epoch !== chatEpoch || !currentPreviewSections) return;
+            }
+            const targetCreated = createsTarget && sameName(currentKbdName || currentDraftName, link.target);
+            const diskFile = targetCreated ? null : await findKeyboardFile(link.target);
+            if (epoch !== chatEpoch) return;
+            if (plan.hostName && !host && !hostIsCreated) {
+                addSystemMessage(`ℹ️ Não encontrei o teclado "${plan.hostName}". A tecla de ligação foi posta num teclado novo.`);
+                host = { name: plan.hostName, saved: false, sections: [] };
+            }
+            if (!host) host = currentKeyboard() || { name: '', saved: false, sections: [] };
+            activateKeyboard(host);
+            if (plan.hostEdit) {
+                await handleMessage(plan.hostEdit, { suggestedName: host.name, raw });
+                if (epoch !== chatEpoch) return;
+            }
+            const sections = JSON.parse(JSON.stringify(currentPreviewSections || host.sections));
+            const fileName = diskFile || keyboardFileName(link.target);
+            const already = sections.some(sec => sec.keys.some(k => !k.isAction && !k.isPicto && keyIdentity(k.value || '') === keyIdentity(fileName)));
+            if (!already) {
+                const key = { image: link.label, label: link.label, value: fileName, isAction: false, linkTo: link.target };
+                let chain = sections.find(s => s.name === 'teclados ligados');
+                if (!chain) {
+                    chain = { name: 'teclados ligados', keys: [] };
+                    sections.push(chain);
+                }
+                chain.keys.push(key);
+                if (!diskFile) pendingLinks.push({ key, target: link.target });
+            }
+            const hostName = host.name;
+            const text = already
+                ? `O teclado${hostName ? ` "${hostName}"` : ''} já tem uma tecla que abre "${link.target}". Revê as teclas abaixo e clica Aprovado.`
+                : `Tecla "${link.label}" adicionada${hostName ? ` ao teclado "${hostName}"` : ''}. Quando for premida, abre o teclado "${link.target}". Revê abaixo e clica Aprovado.`;
+            const msgGroup = addMessage(text, 'agent', { memory: memoryOn });
+            msgGroup.appendChild(renderPreview(sections, msgGroup, raw, 0, hostName));
+            activateKeyboard({ name: hostName, saved: host.saved, sections: currentPreviewSections });
+            if (!diskFile && !targetCreated) {
+                addSystemMessage(`ℹ️ O teclado "${link.target}" ainda não existe na pasta do Eugénio. Guarda-o com esse nome para a ligação funcionar.`);
+            }
+            scroll();
+            saveCurrentConversation();
+        }
+
+        async function runPlan(raw, plan, retryText = raw) {
+            if (plan.link) return runLinkPlan(raw, plan);
+            if (plan.hostName && !isCurrentKeyboard(plan.hostName)) {
+                const epoch = chatEpoch;
+                const ok = await switchToKeyboard(plan.hostName);
+                if (epoch !== chatEpoch) return;
+                if (!ok) addSystemMessage(`ℹ️ Não encontrei o teclado "${plan.hostName}". O pedido foi aplicado ao teclado que está no ecrã.`);
+            } else if (plan.startsNew && hasContext()) {
+                startFresh();
+            }
+            const before = currentPreviewSections;
+            await handleMessage(plan.body, { suggestedName: plan.createName, raw: retryText });
+            if (plan.createName && currentPreviewSections && currentPreviewSections !== before) {
+                currentDraftName = plan.createName;
+                currentKbdName = '';
+            }
+        }
+
         async function sendMessage() {
             if (sendBtn.disabled) return;
-            let message = input.value.trim();
-            if (!message) return;
+            const raw = input.value.trim();
+            if (!raw) return;
 
-            addMessage(message, 'user');
+            if (planEpoch === chatEpoch) return;
+            addMessage(raw, 'user');
             input.value = '';
 
+            const epoch = planEpoch = chatEpoch;
+            try {
+                await runPlan(raw, planRequest(raw));
+            } finally {
+                if (planEpoch === epoch) planEpoch = -1;
+            }
+        }
+
+        async function pictoForKeys(keys) {
+            let found = 0;
+            for (const k of keys) {
+                try {
+                    const word = k.value || k.label;
+                    const pData = await fetchJsonRetry(`http://localhost:8000/pictogram?q=${encodeURIComponent(word)}`);
+                    if (pData.id) {
+                        const sData = await fetchJsonRetry('http://localhost:8000/save_pictogram', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ word, pic_id: pData.id }),
+                        });
+                        if (sData.ok) {
+                            k.isPicto = true;
+                            k.pictoPath = `CAT_IMG_pic\\${sData.relpath}`;
+                            k.pictoCategory = sData.category;
+                            k.pictoLabel = k.label;
+                            k.pictoUrl = pData.url;
+                            k.pictoId = pData.id;
+                            k.pictoWritesImage = !!k.pictoWritesImage;
+                            found++;
+                        }
+                    }
+                } catch (_) { }
+            }
+            return found;
+        }
+
+        async function handleMessage(message, opts = {}) {
+            try {
+                await handleMessageBody(message, opts);
+            } finally {
+                turnRetired = new Set();
+            }
+        }
+
+        async function handleMessageBody(message, opts = {}) {
             const swapResult = trySwapKeys(message);
             if (swapResult.matched) {
                 if (!swapResult.ok) {
@@ -3892,15 +4385,25 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     saveCurrentConversation();
                     return;
                 }
+                const pending = currentPreviewSections.flatMap(sec => sec.keys).filter(k => k.wantPicto);
+                if (pending.length) {
+                    const epoch = chatEpoch;
+                    const progressMsg = addSystemMessage('🖼 A procurar pictogramas...');
+                    const found = await pictoForKeys(pending);
+                    pending.forEach(k => delete k.wantPicto);
+                    if (epoch !== chatEpoch) return;
+                    progressMsg.textContent = `✅ ${found}/${pending.length} pictogramas encontrados. Verifica o preview.`;
+                }
                 if (!swapResult.rest) {
                     const msgGroup = addMessage('Tecla trocada. Revê as teclas abaixo e clica Aprovado.', 'agent', { memory: memoryOn });
-                    const preview = renderPreview(currentPreviewSections, msgGroup, message, 0);
+                    const preview = renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0);
                     msgGroup.appendChild(preview);
                     scroll();
                     saveCurrentConversation();
                     return;
                 }
                 message = swapResult.rest;
+                turnRetired = new Set(swapResult.retired.filter(id => id.length > 1));
             }
 
             message = message.replace(/(?<!\b(?:bot[aã]o|bot[oõ]es|tecla|teclas)\s+(?:de|para|do)\s+)\b[Aa]pag(?:ar?|ue|em)\b(?=\s+(?:a\s+|o\s+|as\s+|os\s+)?(?:letras?|palavras?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|acentos?|teclas?)\b)/g, 'remova');
@@ -3919,7 +4422,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     } else {
                         stripPictos(currentPreviewSections);
                         const msgGroup = addMessage('Pictogramas removidos. Revê as teclas abaixo e clica Aprovado.', 'agent', { memory: memoryOn });
-                        const preview = renderPreview(currentPreviewSections, msgGroup, message, 0);
+                        const preview = renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0);
                         msgGroup.appendChild(preview);
                     }
                     scroll();
@@ -3945,8 +4448,9 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 .replace(/frases?(?:\s+\w+){0,2}?\s+preditas?(?:\s+\w+){0,2}?\s+com\s+pictogramas?/g, '')
                 .replace(/predi[cç][aã]o(?:\s+de)?\s+pictogramas?/g, '')
                 .replace(/previs(?:[aã]o|[oõ]es)\s+de\s+pictogramas?/g, '')
-                .replace(/pictogramas?\s+preditos?/g, '');
-            const wantPictos = /pictograma|(?:com|em|como)\s+(?:uma\s+)?imag(?:em|ens)|imag(?:em|ens)\s+arasaac/.test(normForPictoCheck);
+                .replace(/pictogramas?\s+preditos?/g, '')
+                .replace(/\b(?:palavras?|teclas?)\s+["“«]?imag(?:em|ens)\b/g, '');
+            const wantPictos = /pictograma|\bimag(?:em|ens)\b|\bilustrad[ao]s?\b/.test(normForPictoCheck);
             // Por omissão, uma tecla com pictograma MOSTRA a imagem mas ESCREVE A
             // PALAVRA ao ser premida (Escrita de Texto, no manual do Eugénio). Só
             // se o pedido usar um verbo explícito ("escrever"/"inserir" + "imagem"/
@@ -3966,7 +4470,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (rowResult.matched) {
                 if (rowResult.ok) {
                     const msgGroup = addMessage('Linha removida. Revê as teclas abaixo e clica Aprovado.', 'agent', { memory: memoryOn });
-                    const preview = renderPreview(currentPreviewSections, msgGroup, message, 0);
+                    const preview = renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0);
                     msgGroup.appendChild(preview);
                 } else {
                     addSystemMessage(`⚠️ ${rowResult.reason}`);
@@ -3980,7 +4484,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (insertResult.matched) {
                 if (insertResult.ok) {
                     const msgGroup = addMessage('Tecla inserida na posição pedida. Revê as teclas abaixo e clica Aprovado.', 'agent', { memory: memoryOn });
-                    const preview = renderPreview(currentPreviewSections, msgGroup, message, 0);
+                    const preview = renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0);
                     msgGroup.appendChild(preview);
                 } else {
                     addSystemMessage(`⚠️ ${insertResult.reason}`);
@@ -4086,10 +4590,10 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 const themed = thematicWordRequest(message);
                 let themedFailed = false;
                 if (themed) {
-                    const known = new Set(wordLikeKeys(memoryOn && currentPreviewSections ? currentPreviewSections : []).map(k => normalizeText(k.value)));
-                    if (!wordLikeKeys(llmSections).some(k => !known.has(normalizeText(k.value)))) {
+                    const known = idIndex(wordLikeKeys(memoryOn && currentPreviewSections ? currentPreviewSections : []).map(k => [k.value, true]));
+                    if (!wordLikeKeys(llmSections).some(k => !known.has(k.value))) {
                         const extra = await fetchThemedWords(themed, currentController.signal);
-                        const fresh = wordLikeKeys(extra).filter(k => !known.has(normalizeText(k.value))).slice(0, themed.count);
+                        const fresh = wordLikeKeys(extra).filter(k => !known.has(k.value)).slice(0, themed.count);
                         if (fresh.length) llmSections.push({ name: 'palavras', keys: fresh });
                         else themedFailed = true;
                     }
@@ -4112,8 +4616,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 if (memoryOn) {
                     currentWants = wants;
                 }
-                dedupThematicDuplicates(sections);
-                if (memoryOn && !skipRestorePictos) restorePictos(sections, currentPreviewSections);
+                dedupThematicDuplicates(sections, message, memoryOn ? currentPreviewSections : null);
+                if (memoryOn && !skipRestorePictos) restorePictos(sections, currentPreviewSections, message);
                 if (dropPictos) stripPictos(sections);
 
                 // Pictogramas 
@@ -4165,7 +4669,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                         : '✅ Pictogramas adicionados. Verifica o preview.';
                 }
                 if (epoch !== chatEpoch) return;
-                const preview = renderPreview(sections, msgGroup, message, removedCount);
+                const preview = renderPreview(sections, msgGroup, opts.raw || message, removedCount, opts.suggestedName || '');
                 msgGroup.appendChild(preview);
                 if (wasTruncated) {
                     addSystemMessage('⚠️ A resposta do modelo foi cortada por ser demasiado longa, por isso podem faltar teclas. Pede o teclado por partes (por exemplo, primeiro as letras e depois as palavras).');
@@ -4208,7 +4712,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     retryBtn.textContent = '🔁 Tentar de novo';
                     retryBtn.onclick = () => {
                         retryBtn.disabled = true;
-                        input.value = message;
+                        input.value = opts.raw || message;
                         sendMessage();
                     };
                     errGroup.appendChild(retryBtn);
@@ -4252,5 +4756,4 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         setInterval(() => { if (!sendBtn.disabled) refreshStatus(); }, 30000);
     </script>
 </body>
-
 </html>
