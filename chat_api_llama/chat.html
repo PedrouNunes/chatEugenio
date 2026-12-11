@@ -4306,24 +4306,81 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return { matched: true, how: how === 'lower' ? 'minúsculas' : how === 'upper' ? 'maiúsculas' : 'primeira letra maiúscula', changed };
         }
 
-        const MOVE_RX = /^\s*(?:por\s+favor[,\s]+)?(?:mud|mov|pass|p[oõ]e|ponh|coloc|coloqu|met|lev|desloc|arrast|mand)\p{L}*\s+(.+?)\s+(?:para\s+(?:o|a)|no|na|ao|à)\s+(fim|final|in[ií]cio|come[cç]o|frente|topo|primeiro\s+lugar|[uú]ltimo\s+lugar|primeira\s+posi[cç][aã]o|[uú]ltima\s+posi[cç][aã]o)(?:\s+do\s+teclado)?(?:,?\s*(?:por\s+favor|se\s+faz(?:es)?\s+(?:o\s+)?favor|obrigad[oa]))?[\s.!]*$/iu;
+        const MOVE_DEST = /(fim|final|in[ií]cio|come[cç]o|frente|topo|primeir[oa](?:\s+(?:lugar|tecla|posi[cç][aã]o))?|[uú]ltim[oa](?:\s+(?:lugar|tecla|posi[cç][aã]o))?)(?:\s+(?:do|da)\s+(?:teclado|linha))?(?:,?\s*(?:por\s+favor|se\s+faz(?:es)?\s+(?:o\s+)?favor|obrigad[oa]))?[\s.!]*$/.source;
+        const MOVE_RX = new RegExp(/^\s*(?:por\s+favor[,\s]+)?(?:mud|mov|pass|p[oõ]e|p[oô]r|ponh|coloc|coloqu|met|lev|desloc|arrast|mand)\p{L}*\s+(.+?)\s+(?:para\s+(?:o|a)|no|na|ao|à|em)\s+/.source + MOVE_DEST, 'iu');
+        const MOVE_SUBJ_RX = new RegExp(/^\s*(?:(?:e|agora|ent[aã]o)[,\s]+)?(?:(?:quero|queria|gostava)\s+que\s+)?(.+?)\s+(?:vai|v[aá]|v[aã]o|fica|ficam|fique|fiquem|passa|passam|passe|passem|vem|venha|venham|v[eê]m|volta|voltam|volte|voltem)(?:\s+a\s+(?:ser|ficar|estar))?\s+(?:(?:para\s+(?:o|a)|no|na|ao|à|em|o|a)\s+)?/.source + MOVE_DEST, 'iu');
 
         function tryMoveKeys(message) {
             if (!currentPreviewSections || !currentPreviewSections.some(sec => sec.keys.length)) return { matched: false };
-            const m = message.match(MOVE_RX);
+            const m = message.match(MOVE_RX) || message.match(MOVE_SUBJ_RX);
             if (!m) return { matched: false };
             const items = m[1].split(/\s*,\s*|\s+e\s+/).map(x => x.replace(REMOVE_ITEM_LEAD_RX, '').trim().replace(/^["“«]|["”»]$/g, '')).filter(Boolean);
             const hits = items.map(i => findKeyRef(currentPreviewSections, i));
             if (!items.length || !hits.every(Boolean)) return { matched: false };
             const toEnd = /fim|final|[uú]ltim/i.test(m[2]);
-            const keys = hits.map(h => h.section.keys[h.index]);
+            const keys = [...new Set(hits.map(h => h.section.keys[h.index]))];
             for (const sec of currentPreviewSections) {
-                const mine = sec.keys.filter(k => keys.includes(k));
+                const mine = keys.filter(k => sec.keys.includes(k));
                 if (!mine.length) continue;
                 const rest = sec.keys.filter(k => !keys.includes(k));
                 sec.keys = toEnd ? [...rest, ...mine] : [...mine, ...rest];
             }
             return { matched: true, where: toEnd ? 'fim' : 'início', moved: keys.map(k => k.pictoLabel || k.label || k.value) };
+        }
+
+        const SEQ_SPLIT_RX = /\s*[,;]\s*(?:e\s+)?(?:depois\s+)?|\s+e\s+(?:depois\s+|tamb[eé]m\s+)?|\s+depois\s+/giu;
+
+        function localClause(text) {
+            return text.trim()
+                .replace(/^(?:por\s+favor[,\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostava\s+de|preciso\s+de|podes|pode|consegues)\s+)?/i, '')
+                .replace(/^tirar\b/i, 'tira')
+                .replace(/^p[oô]r(?![\p{L}])/iu, 'põe')
+                .replace(/[\s?]+$/, '');
+        }
+
+        function applyLocalClause(text) {
+            const clause = localClause(text);
+            if (!clause) return null;
+            const move = tryMoveKeys(clause);
+            if (move.matched) return `Tecla(s) movida(s) para o ${move.where} da sua linha: ${move.moved.join(', ')}.`;
+            const removed = tryRemoveKeys(clause);
+            if (removed.matched) return removed.ok ? `Removida(s): ${removed.removed.join(', ')}.` : { reason: removed.reason };
+            const cased = tryCaseChange(clause);
+            if (cased.matched) return `Texto das teclas alterado (${cased.how}): ${cased.changed.join(', ')}.`;
+            return null;
+        }
+
+        function tryLocalSequence(message) {
+            if (!currentPreviewSections || !currentPreviewSections.some(sec => sec.keys.length)) return null;
+            const cuts = [...message.matchAll(SEQ_SPLIT_RX)].map(c => [c.index, c.index + c[0].length]);
+            if (!cuts.length) return null;
+            const saved = { sections: currentPreviewSections, wants: currentWants };
+            const solve = (pos, state, count) => {
+                for (const [end, next] of [...cuts.filter(([a]) => a > pos), [message.length, message.length]]) {
+                    currentPreviewSections = cloneSections(state.sections);
+                    currentWants = { ...state.wants };
+                    const note = applyLocalClause(message.slice(pos, end));
+                    if (!note) continue;
+                    const after = { sections: currentPreviewSections, wants: currentWants };
+                    if (end === message.length) {
+                        if (count) return { notes: [note], state: after };
+                        continue;
+                    }
+                    const rest = solve(next, after, count + 1);
+                    if (rest) return { notes: [note, ...rest.notes], state: rest.state };
+                }
+                return null;
+            };
+            const found = solve(0, { sections: saved.sections, wants: saved.wants || {} }, 0);
+            const blocked = found && found.notes.find(n => n.reason);
+            if (!found || blocked) {
+                currentPreviewSections = saved.sections;
+                currentWants = saved.wants;
+                return blocked ? { reason: blocked.reason } : null;
+            }
+            currentPreviewSections = found.state.sections;
+            currentWants = found.state.wants;
+            return { notes: found.notes };
         }
 
         const PICTO_ONLY_FILLER = new Set(['igual', 'mas', 'assim', 'mesmo', 'mesma', 'mesmos', 'mesmas', 'este', 'esta', 'esse', 'essa', 'isto', 'isso', 'deste', 'desse', 'destas', 'destes', 'dessas', 'desses', 'estas', 'estes', 'essas', 'esses', 'faz', 'faca', 'faz-me', 'me', 'ponha', 'poe', 'pomos', 'mete', 'bota', 'gostava', 'so', 'apenas', 'novo', 'nova', 'cada', 'inteiro', 'completo', 'nelas', 'neles', 'nessas', 'nesses', 'nestas', 'nestes', 'lhes', 'elas', 'eles', 'podes', 'consegues', 'pf', 'pfv', 'versao', 'imagens', 'desenho', 'desenhos', 'figura', 'figuras', 'pictos', 'ilustrada', 'ilustradas', 'ilustrado', 'ilustrados', 'uns', 'umas', 'sua', 'seu', 'suas', 'seus', 'respetiva', 'respectiva', 'respetivo', 'respectivo']);
@@ -5196,6 +5253,20 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (caseResult.matched) {
                 const msgGroup = addMessage(`Texto das teclas alterado (${caseResult.how}): ${caseResult.changed.join(', ')}. Revê as teclas abaixo e clica Aprovado.`, 'agent', { memory: memoryOn });
                 msgGroup.appendChild(renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0));
+                scroll();
+                saveCurrentConversation();
+                return;
+            }
+
+            const sequence = tryLocalSequence(message);
+            if (sequence) {
+                if (sequence.reason) {
+                    keepLive();
+                    addSystemMessage(`⚠️ ${sequence.reason}`);
+                } else {
+                    const msgGroup = addMessage(`${sequence.notes.join(' ')} Revê as teclas abaixo e clica Aprovado.`, 'agent', { memory: memoryOn });
+                    msgGroup.appendChild(renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0));
+                }
                 scroll();
                 saveCurrentConversation();
                 return;
