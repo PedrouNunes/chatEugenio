@@ -1347,13 +1347,14 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         function saveCurrentConversation() {
             // Só guarda se houver pelo menos uma mensagem do utilizador
             const hasUserMsg = messagesDiv.querySelector('.message-group.user');
-            if (!hasUserMsg) return;
+            const hasKeyboard = currentPreviewSections && currentPreviewSections.some(sec => sec.keys.length);
+            if (!hasUserMsg && !hasKeyboard) return;
 
             // Extrai título do primeiro pedido do utilizador
             const firstUser = messagesDiv.querySelector('.message-group.user .bubble');
             const title = firstUser
                 ? (firstUser.textContent.trim().slice(0, 40) + (firstUser.textContent.trim().length > 40 ? '…' : ''))
-                : 'Conversa';
+                : `Teclado ${currentKbdName || currentDraftName || ''}`.trim();
 
             if (activeConvId) {
                 const conv = conversations.find(c => c.id === activeConvId);
@@ -1366,6 +1367,9 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     conv.previewSections = currentPreviewSections;
                     conv.kbdName = currentKbdName;
                     conv.draftName = currentDraftName;
+                    conv.undo = undoStack;
+                    conv.lastRendered = lastRendered;
+                    conv.approve = currentApprove;
                 }
             } else {
                 const conv = {
@@ -1379,6 +1383,9 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     previewSections: currentPreviewSections,
                     kbdName: currentKbdName,
                     draftName: currentDraftName,
+                    undo: undoStack,
+                    lastRendered,
+                    approve: currentApprove,
                 };
                 conversations.push(conv);
                 activeConvId = conv.id;
@@ -1424,6 +1431,9 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             currentWants = conv.wants ? { ...conv.wants } : {};
             currentKbdName = conv.kbdName || '';
             currentDraftName = conv.draftName || '';
+            undoStack = conv.undo || [];
+            lastRendered = conv.lastRendered || null;
+            currentApprove = conv.approve || null;
 
             document.getElementById('file-input').value = '';
             updateTurnCounter();
@@ -1444,6 +1454,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 activeConvId = null;
                 currentWants = {};
                 lastGeneratedTec = null;
+                currentPreviewSections = null;
+                messagesDiv.innerHTML = '';
                 newChat();
             } else {
                 renderSidebar();
@@ -1678,13 +1690,25 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
         // Intervalos de dígitos ("números de 1 a 5"); só com a palavra números/dígitos
         // antes, para não confundir com quantidades ("de 5 a 7 palavras")
+        const NUMBER_WORDS = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9 };
+        const NUM_TOKEN = '(\\d|zero|uma?|dois|duas|tres|quatro|cinco|seis|sete|oito|nove)';
+        const numValue = t => /^\d$/.test(t) ? parseInt(t, 10) : NUMBER_WORDS[t];
+
         function digitRanges(norm) {
             const out = [];
-            for (const m of norm.matchAll(/\b(?:numeros?|digitos?|algarismos?|teclas?)\s+(?:de\s+)?(\d)\s*(?:a|ate|-)\s*(\d)\b/g)) {
-                const from = parseInt(m[1], 10), to = parseInt(m[2], 10);
+            const span = new RegExp(`\\b(?:numeros?|digitos?|algarismos?|teclas?)\\s+(?:d[eo]\\s+|desde\\s+o\\s+)?${NUM_TOKEN}\\s*(?:a|ao|ate(?:\\s+ao?)?|-)\\s*(?:${NUM_TOKEN}|(10|dez))(?![\\w])`, 'g');
+            for (const m of norm.matchAll(span)) {
+                const from = numValue(m[1]);
+                const to = m[2] !== undefined ? numValue(m[2]) : 9;
                 for (let d = from; d <= to; d++) out.push(String(d));
             }
-            return out;
+            const upTo = norm.match(new RegExp(`\\b(?:numeros?|digitos?|algarismos?)\\s+ate\\s+(?:ao?\\s+)?${NUM_TOKEN}(?![\\w])`));
+            if (upTo) for (let d = 1; d <= numValue(upTo[1]); d++) out.push(String(d));
+            const words = norm.match(/\b(?:numeros?|digitos?|algarismos?)\s+((?:(?:zero|uma?|dois|duas|tres|quatro|cinco|seis|sete|oito|nove)(?:\s*,\s*|\s+e\s+|\s+|$))+)/);
+            if (words && !span.test(norm) && !/por\s+extenso|escrit[oa]s?|em\s+palavras/.test(norm)) {
+                for (const w of words[1].split(/[\s,]+/)) if (w in NUMBER_WORDS) out.push(String(NUMBER_WORDS[w]));
+            }
+            return [...new Set(out)];
         }
 
         const LETTER_LIST_RX = /\b[A-Z](?:(?:\s*,\s*|\s+e\s+|\s+)[A-Z]\b)+/;
@@ -1701,7 +1725,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // Palavras comuns que também são nomes de teclas ("no fim", "pode inserir")
             // só contam como pedido de tecla quando aparecem como nome da tecla
             const normAct = norm
-                .replace(/\b(?:no|ao|pelo|desde\s+o|ate\s+ao?)\s+(?:fim|inicio)\b/g, ' ')
+                .replace(/\b(?:no|ao|pelo|desde\s+o|ate\s+ao?|para\s+o)\s+(?:fim|inicio)\b/g, ' ')
                 .replace(/\b(?:fim|inicio)\s+d[aeo]s?\b/g, ' ')
                 .replace(/\bpalavras?\s+(?:fim|inicio|inserir)\b/g, ' ')
                 .replace(/(?<!\b(?:bot[aã]o|bot[oõ]es|tecla|teclas)\s+(?:de|para|do)\s+)\b(?:inserir|insira|inserem|inserindo)\s+(?=(?:a|o|as|os|um|uma|uns|umas|na|no|nas|nos|letra|palavra|tecla|numero|digito|simbolo|mais)\b)/g, ' ');
@@ -1731,8 +1755,9 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const removeSpecials = REMOVE_RX.test(norm) && /caracteres?\s+especiais?|s[ií]mbolos?/.test(norm.slice(norm.search(REMOVE_RX))) && !SINGLE_SYMBOL_EXCL_RX.test(norm);
 
             //  Merge com prevWants (acumulação entre rondas) 
-            const wantFullDigits = !removeDigits && (!!prevWants.digits || /numeros?\s+de\s+0\s*a\s*9|\b0\s*a\s*9\b|todos os numeros/.test(normCat));
-            const wantFullAlphabet = !removeAlphabet && (!!prevWants.alphabet || letterRange.full || /alfabeto|ordem alfabetica|todas as letras/.test(normCat));
+            const wantFullDigits = !removeDigits && (!!prevWants.digits || /numeros?\s+de\s+0\s*a\s*9|\b0\s*a\s*9\b|todos os numeros/.test(normCat)
+                || (/\bteclado\s+numerico\b|(?<!\b(?:nao\s+quero|sem|tira\w*|remov\w*)\s+)\b(?:os|com)\s+(?:numeros|digitos|algarismos)\s*(?:[.!,;]|$|\s+e\s+(?!\d))/.test(normCat) && !digitRanges(normCat).length));
+            const wantFullAlphabet = !removeAlphabet && (!!prevWants.alphabet || letterRange.full || /alfabeto|ordem alfabetica|todas as letras|\bteclado\s+(?:qwerty|abc)\b/.test(normCat));
             const wantAccents = !removeAccents && (!!prevWants.accents || /acento|agudo|\bgrave\b|\btil\b|circunflexo|cedilha/.test(normCat));
             const wantSpecialChars = !removeSpecials && (!!prevWants.specials || /caracteres?\s+especiais?|simbolos?|pontuacao|ponto\s+e\s+virgula/.test(normCat));
             const wantSomeLetters = !removeAlphabet && (!!prevWants.someLetters || !!prevWants.alphabet || wantFullAlphabet || prevLetterKeys.length > 0
@@ -1756,10 +1781,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // senão pedir só a versão com imagem geraria as duas em duplicado.
             const WORD_IMAGE_PRED_RX = /predi[cç][aã]o(?:\s+de)?\s+pictogramas?|previs(?:[aã]o|[oõ]es)\s+de\s+pictogramas?|pictogramas?\s+preditos?/;
             const PHRASE_IMAGE_PRED_RX = /predi[cç][aã]o(?:\s+de)?\s+frases?(?:\s+\w+){0,2}?\s+com\s+pictogramas?|previs(?:[aã]o|[oõ]es)\s+de\s+frases?(?:\s+\w+){0,2}?\s+com\s+pictogramas?|frases?(?:\s+\w+){0,2}?\s+preditas?(?:\s+\w+){0,2}?\s+com\s+pictogramas?/;
-            const removeWordPred = REMOVE_RX.test(norm) && WORD_PRED_RX.test(norm.slice(norm.search(REMOVE_RX)));
-            const removePhrasePred = REMOVE_RX.test(norm) && PHRASE_PRED_RX.test(norm.slice(norm.search(REMOVE_RX)));
-            const removeWordImagePred = REMOVE_RX.test(norm) && WORD_IMAGE_PRED_RX.test(norm.slice(norm.search(REMOVE_RX)));
-            const removePhraseImagePred = REMOVE_RX.test(norm) && PHRASE_IMAGE_PRED_RX.test(norm.slice(norm.search(REMOVE_RX)));
+            const BARE_PRED_RX = /(?<!\bnao\s+)\b(?:com|quero|adicion\w*|acrescent\w*|p[oõ]e|ponha|coloc\w*|inclu\w*)\s+(?:a\s+)?(?:a\s+)?predi[cç][aã]o\b(?!\s+(?:de\s+)?(?:palavras?|frases?|pictogramas?))/;
+            const removeAllPred = /\bnao\s+quero\s+(?:mais\s+)?(?:a\s+)?predi[cç]/.test(norm) || REMOVE_RX.test(norm) && /\bpredi[cç](?:[aã]o|[oõ]es)\b(?!\s+(?:de\s+)?(?:palavras?|frases?|pictogramas?))/.test(norm.slice(norm.search(REMOVE_RX)));
+            const removeWordPred = removeAllPred || (REMOVE_RX.test(norm) && WORD_PRED_RX.test(norm.slice(norm.search(REMOVE_RX))));
+            const removePhrasePred = removeAllPred || REMOVE_RX.test(norm) && PHRASE_PRED_RX.test(norm.slice(norm.search(REMOVE_RX)));
+            const removeWordImagePred = removeAllPred || REMOVE_RX.test(norm) && WORD_IMAGE_PRED_RX.test(norm.slice(norm.search(REMOVE_RX)));
+            const removePhraseImagePred = removeAllPred || REMOVE_RX.test(norm) && PHRASE_IMAGE_PRED_RX.test(norm.slice(norm.search(REMOVE_RX)));
 
             function extractCount(rx) {
                 const m = norm.match(rx);
@@ -1772,7 +1799,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
             const wantWordImagePrediction = !removeWordImagePred && (!!prevWants.wordImagePrediction || prevPred('wordImage') > 0 || WORD_IMAGE_PRED_RX.test(norm));
             const wantPhraseImagePrediction = !removePhraseImagePred && (!!prevWants.phraseImagePrediction || prevPred('phraseImage') > 0 || PHRASE_IMAGE_PRED_RX.test(norm));
-            const wantWordPrediction = !removeWordPred && (!!prevWants.wordPrediction || prevPred('word') > 0 || WORD_PRED_RX.test(norm));
+            const wantWordPrediction = !removeWordPred && (!!prevWants.wordPrediction || prevPred('word') > 0 || WORD_PRED_RX.test(norm) || BARE_PRED_RX.test(norm));
             const wantPhrasePrediction = !removePhrasePred && !wantPhraseImagePrediction && (!!prevWants.phrasePrediction || prevPred('phrase') > 0 || PHRASE_PRED_RX.test(norm));
             const wordPredictionCount = wantWordPrediction ? (extractCount(wordPredCountRx) || prevPred('word') || prevWants.wordPredictionCount || 4) : 0;
             const phrasePredictionCount = wantPhrasePrediction ? (extractCount(phrasePredCountRx) || prevPred('phrase') || prevWants.phrasePredictionCount || 2) : 0;
@@ -1910,6 +1937,22 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             for (const m of description.matchAll(/(?:[Aa]dicion|[Aa]crescent|[Ii]nclu|[Cc]oloc|[Pp][oõ]e)\w*\s+(?:(?:a|o)\s+)?(letra\s+)?([A-Za-z])\b/g)) {
                 if (m[1] || m[2] === m[2].toUpperCase()) excludedKeys.delete(m[2].toUpperCase());
             }
+            const forcedLetters = [];
+            const forcedDigits = [];
+            const READD = '(?:adicion|acrescent|acrecent|inclu|coloc|coloqu|p[oõ]e|ponh|insir|inser|volt)\\w*(?:\\s+(?:a|de\\s+novo|outra\\s+vez))?';
+            for (const m of norm.matchAll(new RegExp(`\\b${READD}\\s+(?:(?:a|o|as|os)\\s+)?(?:(?:letra|numero|digito)s?\\s+)?([a-z]|\\d|zero|dois|duas|tres|quatro|cinco|seis|sete|oito|nove)(?=\\s*(?:[.!,;]|$|\\s+e\\s))`, 'g'))) {
+                const t = m[1];
+                const key = /^[a-z]$/.test(t) ? t.toUpperCase() : /^\d$/.test(t) ? t : String(NUMBER_WORDS[t]);
+                if (!excludedKeys.has(key)) continue;
+                excludedKeys.delete(key);
+                (/^\d$/.test(key) ? forcedDigits : forcedLetters).push(key);
+            }
+            for (const [rx, group] of [[/vogais/, ALPHA_CANON.filter(L => 'AEIOU'.includes(L))], [/consoantes/, ALPHA_CANON.filter(L => !'AEIOU'.includes(L))]]) {
+                if (!new RegExp(`\\b${READD}\\s+(?:as\\s+)?${rx.source}`).test(norm)) continue;
+                for (const L of group) if (excludedKeys.has(L)) { excludedKeys.delete(L); forcedLetters.push(L); }
+            }
+            for (const d of forcedDigits) if (!digits.some(k => k.value === d)) digits.push(makeKey(d, d, d));
+            if (forcedDigits.length) digits.sort((a, b) => a.value - b.value);
 
             let letters;
             if (wantFullAlphabet) {
@@ -1942,6 +1985,9 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 }
             } else {
                 letters = [];
+            }
+            for (const L of forcedLetters) {
+                if (!letters.some(k => (k.image || '').toUpperCase() === L)) letters.push(makeKey(L, L.toLowerCase(), L.toLowerCase()));
             }
 
             let accents;
@@ -2283,8 +2329,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (prevSections) {
                 const textKey = k => k.pictoLabel || k.label || k.value || k.image || '';
                 const isCarryWord = k => !k.isAction && !k.isPrediction && !isDigitKey(k) && !isLetterKey(k) && !isAccentKey(k) && !isSymbolKey(k) && textKey(k).length > 1;
-                const additive = /\b(?:adicion|acrescent|inclu|insir|inser|coloc|coloqu|poe\b|ponh|junt|met[ae]\b|tambem\b)|pictograma|imag(?:em|ens)/.test(norm)
-                    && !/\b(?:so\b(?!\s+com)|apenas\b(?!\s+com)|somente|deix|substitu|limp|recome|reduz|vez\b)|do\s+zero|de\s+novo/.test(norm);
+                const additive = /\b(?:adicion|acrescent|acrecent|acresent|inclu|insir|inser|coloc|coloqu|poe\b|ponh|junt|met[ae]\b|bota\b|tambem\b|falta|mais\b)|pictograma|imag(?:em|ens)/.test(norm)
+                    && !/\b(?:so\b(?!\s+com)|apenas\b(?!\s+com)|somente|deix|substitu|limp|recome|reduz|vez\b)|do\s+zero|de\s+novo|nao\s+quero|mais\s+nada/.test(norm);
                 const removing = /\b(?:remov|retir|tir[ae]\b|elimin|apag|troc|troqu|mud|alter|renome|sem\b)/.test(norm);
                 const prevWords = prevSections.flatMap(sec => sec.keys).filter(isCarryWord);
                 const siblings = prevWords.map(textKey);
@@ -2551,7 +2597,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return out;
         }
 
-        const NO_PICTO_RX = /,?\s*\b(?:sem|n[aã]o\s+(?:quero|preciso\s+de|uses?|usar|coloques?)|remov\w*|retir\w*|tir[ae]|apag\w*|elimin\w*)\s+(?:os\s+|as\s+|todos\s+os\s+|todas\s+as\s+|qualquer\s+)?(?:pictogramas?|imag(?:em|ens))\b/gi;
+        const NO_PICTO_RX = /,?\s*\b(?:sem|n[aã]o\s+(?:quero|preciso\s+de|uses?|usar|coloques?)|remov\w*|retir\w*|tir[ae]|apag\w*|elimin\w*)\s+(?:(?:os\s+|as\s+|o\s+|a\s+|todos\s+os\s+|todas\s+as\s+|qualquer\s+)?(?:pictogramas?|pictos?|imag(?:em|ens))|(?:os\s+)?desenhos(?=\s*(?:[.!,;]|$)))\b/gi;
+        const NO_PICTO_TARGET_RX = /(?:pictogramas?|pictos?|imag(?:em|ens)|desenhos?|figuras?)\s+(?:d[oa]s?|n[oa]s?)\s+(?:teclas?\s+|palavras?\s+)?(.+?)[.!\s]*$/i;
 
         function stripPictos(sections) {
             for (const sec of sections) {
@@ -2766,11 +2813,35 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return out;
         }
 
+        let previewSeq = 0;
+        let undoing = false;
+        let undoStack = [];
+        let lastRendered = null;
+        let currentApprove = null;
+        const linkRenames = new Map();
+
+        function cloneSections(sections) {
+            return sections ? JSON.parse(JSON.stringify(sections)) : sections;
+        }
+
+        function interruptIfBusy() {
+            if (!sendBtn.disabled) return;
+            chatEpoch++;
+            cancelRequest();
+            addSystemMessage('⚠️ O pedido que estava a ser gerado foi cancelado.');
+        }
+
         function renderPreview(sections, parentGroup, originalDescription, removedCount = 0, suggestedName = '') {
             const KEYS_PER_ROW = 10;
             const removedKeys = [];   // teclas removidas manualmente pelo utilizador
             // Regista este preview como o estado atual, usado como referência no próximo pedido
+            if (!undoing && lastRendered && lastRendered.sections !== sections && lastRendered.sections.some(s => s.keys.length)) {
+                undoStack.push({ sections: cloneSections(lastRendered.sections), wants: { ...lastRendered.wants }, kbd: lastRendered.kbd, draft: lastRendered.draft });
+                if (undoStack.length > 20) undoStack.shift();
+            }
             currentPreviewSections = sections;
+            previewSeq++;
+            const fixedName = suggestedName || currentKbdName || currentDraftName;
 
             const wrap = document.createElement('div');
             wrap.className = 'preview-wrap';
@@ -3143,13 +3214,15 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 input.setSelectionRange(input.value.length, input.value.length);
                 addSystemMessage('Prompt copiado para o campo de entrada - corrige e envia como nova mensagem.');
             };
-            actBar.appendChild(retryBtn);
+            if (originalDescription) actBar.appendChild(retryBtn);
 
             const approveBtn = document.createElement('button');
             approveBtn.className = 'btn-approve';
             approveBtn.textContent = '✅ Aprovado - Guardar no Eugénio';
-            approveBtn.onclick = () => openSaveModal(sections, approveBtn, suggestedName || currentKbdName || currentDraftName);
+            approveBtn.onclick = () => openSaveModal(sections, approveBtn, fixedName);
             actBar.appendChild(approveBtn);
+            currentApprove = { sections, btn: approveBtn, name: fixedName };
+            lastRendered = { sections, wants: { ...currentWants }, kbd: currentKbdName, draft: currentDraftName };
 
             wrap.appendChild(actBar);
 
@@ -3272,6 +3345,9 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             currentWants = {};
             currentKbdName = '';
             currentDraftName = '';
+            undoStack = [];
+            lastRendered = null;
+            currentApprove = null;
             document.getElementById('file-input').value = '';
             messagesDiv.innerHTML = '';
             updateTurnCounter();
@@ -3286,9 +3362,22 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (!file) return;
             const reader = new FileReader();
             reader.onload = (e) => {
+                interruptIfBusy();
+                startFresh();
                 uploadedKeyboard = e.target.result;
+                const name = file.name.replace(/\.tec$/i, '').trim();
+                currentDraftName = name;
                 addSystemMessage(`📂 Teclado "${file.name}" carregado como referência`);
-                addMessage('Teclado carregado! Descreve o que queres criar ou modificar com base nele.', 'agent');
+                const sections = parseTec(uploadedKeyboard);
+                if (sections.some(sec => sec.keys.length)) {
+                    const msgGroup = addMessage('Teclado carregado! Revê as teclas abaixo e descreve o que queres mudar, ou clica Aprovado para guardar.', 'agent');
+                    msgGroup.appendChild(renderPreview(sections, msgGroup, '', 0, name));
+                } else {
+                    addMessage('Teclado carregado! Descreve o que queres criar ou modificar com base nele.', 'agent');
+                }
+                document.getElementById('file-input').value = '';
+                scroll();
+                saveCurrentConversation();
             };
             reader.readAsText(file, 'latin1');
         }
@@ -3396,6 +3485,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             btn.textContent = 'A guardar...';
             btn.disabled = true;
 
+            for (const sec of overlay._sections) {
+                for (const k of sec.keys) {
+                    const renamed = k.linkTo && linkRenames.get(keyIdentity(k.linkTo));
+                    if (renamed) k.value = renamed;
+                }
+            }
             const tecContent = sectionsToTec(overlay._sections);
 
             try {
@@ -3404,6 +3499,18 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ content: tecContent, name, overwrite }),
                 });
+                if (!res.ok) {
+                    let detail = '';
+                    try {
+                        const errData = await res.json();
+                        detail = errData.detail || errData.error || '';
+                    } catch (_) { }
+                    overlay.remove();
+                    addMessage(`Erro ao guardar: o servidor respondeu com erro${detail ? ` (${detail})` : ''}.`, 'agent');
+                    overlay._triggerBtn.disabled = false;
+                    overlay._triggerBtn.textContent = '✅ Aprovado - Guardar no Eugénio';
+                    return;
+                }
                 const data = await res.json();
 
                 if (data.exists) {
@@ -3425,11 +3532,16 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     if (overlay._sections !== currentPreviewSections) {
                         currentPreviewSections = overlay._sections;
                         currentWants = {};
+                        lastRendered = { sections: overlay._sections, wants: {}, kbd: data.name.replace(/\.tec$/i, ''), draft: '' };
                     }
+                    currentApprove = { sections: overlay._sections, btn: overlay._triggerBtn, name: data.name.replace(/\.tec$/i, '') };
                     currentKbdName = data.name.replace(/\.tec$/i, '');
                     currentDraftName = '';
                     for (const link of pendingLinks) {
-                        if (overlay._suggested && idIndex([[overlay._suggested, true]]).has(link.target)) link.key.value = data.name;
+                        if (overlay._suggested && idIndex([[overlay._suggested, true]]).has(link.target)) {
+                            link.key.value = data.name;
+                            linkRenames.set(keyIdentity(link.target), data.name);
+                        }
                     }
                     addSystemMessage(`✅ "${data.name}" guardado em ${data.path}`);
 
@@ -3508,10 +3620,16 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         async function loadKeyboardByName(name) {
-            addSystemMessage(`📂 A abrir "${name}"...`);
+            interruptIfBusy();
+            const epoch = chatEpoch;
+            const opening = addSystemMessage(`📂 A abrir "${name}"...`);
             try {
                 const res = await fetch(`http://localhost:8000/load_keyboard?name=${encodeURIComponent(name)}`);
                 const data = await res.json();
+                if (epoch !== chatEpoch) {
+                    opening.textContent = `⚠️ A abertura de "${name}" foi interrompida.`;
+                    return;
+                }
                 if (!data.ok) {
                     addSystemMessage(`⚠️ Não foi possível abrir: ${data.error || 'erro desconhecido'}`);
                     return;
@@ -3520,6 +3638,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 conversationHistory = [];
                 currentWants = {};
                 currentPreviewSections = null;
+                undoStack = [];
+                lastRendered = null;
                 currentDraftName = '';
                 currentKbdName = name.replace(/\.tec$/i, '');
                 uploadedKeyboard = null;
@@ -3641,6 +3761,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         function addChainKeys(filenames, target = 'current') {
+            interruptIfBusy();
             if (target === 'new') {
                 conversationHistory = [];
                 currentWants = {};
@@ -3684,7 +3805,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             // teclado novo só com as teclas de ligação.
             let sections;
             if (currentPreviewSections) {
-                sections = currentPreviewSections;
+                sections = cloneSections(currentPreviewSections);
                 let chainSection = sections.find(s => s.name === 'teclados ligados');
                 if (!chainSection) {
                     chainSection = { name: 'teclados ligados', keys: [] };
@@ -3803,7 +3924,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         // porque frases faladas naturalmente misturam as duas formas, inclusive
         // combinações "incorretas" tipo "as letra P" (artigo plural, substantivo
         // singular), que apareceram em uso real.
-        const INSERT_BETWEEN_RX = /(?:adicion|insir|inser|coloc|p[oõ]e)\w*\s+(?:um[a]?\s+|as?\s+|os?\s+)?(.+?)\s+entre\s+(?:as?\s+)?(?:letras?\s+)?(\S+)\s+e\s+(?:as?\s+)?(?:letras?\s+)?(\S+)/i;
+        const INSERT_BETWEEN_RX = /(?:adicion|insir|inser|coloc|p[oõ]e)\w*\s+(?:um[a]?\s+|as?\s+|os?\s+)?(.+?)\s+entre\s+(?:[ao]s?\s+)?(?:letras?\s+)?(\S+)\s+e\s+(?:[ao]s?\s+)?(?:letras?\s+)?(\S+)/i;
 
         function tryInsertBetween(message) {
             const m = message.match(INSERT_BETWEEN_RX);
@@ -3831,7 +3952,15 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         const SWAP_NOUN = '(?:(?:a|o)s?\\s+)?(?:(?:texto|nome|r[oó]tulo|etiqueta|letra|tecla|palavra|s[ií]mbolo)s?\\s+(?:d[aeo]s?\\s+)?)*';
-        const SWAP_PAIR_RX = new RegExp(`${SWAP_NOUN}([^,;.]+?)\\s+(?:pel[oa]s?|por(?!\\s+favor)|para)\\s+${SWAP_NOUN}([^,;.]+?)(?=\\s+e\\s+|\\s*[,;.]|\\s*$)`, 'y');
+        const SWAP_TAIL = '\\s*,?\\s*(?:mas\\s+)?(?:com|sem)\\s+(?:o\\s+|a\\s+|um\\s+|uma\\s+)?(?:pictogramas?|pictos?|imag(?:em|ens)|desenhos?)|\\s+(?:por\\s+favor|se\\s+faz(?:es)?\\s+(?:o\\s+)?favor|obrigad[oa])';
+        const SWAP_PAIR_RX = new RegExp(`${SWAP_NOUN}([^,;.]+?)\\s+(?:pel[oa]s?|por(?!\\s+favor)|para)\\s+${SWAP_NOUN}([^,;.]+?)(?=\\s+e\\s+|\\s*[,;.]|\\s*$|${SWAP_TAIL})`, 'y');
+        const SWAP_TAIL_RX = /\s*,?\s*(?:mas\s+)?(?:(com|sem)\s+(?:o\s+|a\s+|um\s+|uma\s+)?(?:pictogramas?|pictos?|imag(?:em|ens)|desenhos?)|por\s+favor|se\s+faz(?:es)?\s+(?:o\s+)?favor|obrigad[oa])/y;
+        const INSTEAD_VERB = '(?:p[oõ]e|ponha|coloc\\p{L}*|met[ae]|quero|us[ae]|bota)';
+        const INSTEAD_END = `(?=\\s+e\\s+|\\s*[,;.]|\\s*$|${SWAP_TAIL})`;
+        const INSTEAD_RXS = [
+            { rx: new RegExp(`\\bem\\s+vez\\s+d[eoa]s?\\s+${SWAP_NOUN}([^,;.]+?)\\s*,?\\s+${INSTEAD_VERB}\\s+${SWAP_NOUN}([^,;.]+?)${INSTEAD_END}`, 'giu'), from: 1, to: 2 },
+            { rx: new RegExp(`\\b${INSTEAD_VERB}\\s+${SWAP_NOUN}([^,;.]+?)\\s+em\\s+vez\\s+d[eoa]s?\\s+${SWAP_NOUN}([^,;.]+?)${INSTEAD_END}`, 'giu'), from: 2, to: 1 },
+        ];
         const SWAP_AND_RX = /\s+e\s+/y;
 
         const SWAP_NOT_TARGET_RX = /^(?:(?:o|a|os|as)\s+)?(?:fim|final|inicio|comeco|topo|fundo|minuscul|maiuscul|cima|baixo|esquerda|direita|primeir|ultim|posicao|lado|linha|grupo|cor\b|negrito|tamanho|antes|depois|frente|tras)/;
@@ -3848,8 +3977,16 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     if (!m) break;
                     const head = m[0].slice(0, m[0].indexOf(m[1]));
                     if (SWAP_NOT_TARGET_RX.test(normalizeText(m[2].trim()))) break;
-                    swaps.push({ from: m[1], to: m[2], rename: /^(?:mud|alter|renome)/i.test(verb[0]) || /\b(?:texto|nome|r[oó]tulo|etiqueta)\b/i.test(head) });
+                    const sw = { from: m[1], to: m[2], rename: /^(?:mud|alter|renome)/i.test(verb[0]) || /\b(?:texto|nome|r[oó]tulo|etiqueta)\b/i.test(head) };
+                    swaps.push(sw);
                     pos += m[0].length;
+                    for (; ;) {
+                        SWAP_TAIL_RX.lastIndex = pos;
+                        const tail = SWAP_TAIL_RX.exec(message);
+                        if (!tail) break;
+                        if (tail[1]) sw.picto = tail[1].toLowerCase();
+                        pos += tail[0].length;
+                    }
                     SWAP_AND_RX.lastIndex = pos;
                     const next = SWAP_AND_RX.exec(message);
                     if (!next) break;
@@ -3859,7 +3996,104 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 }
                 if (pos > start + verb[0].length) spans.push([start, pos]);
             }
+            if (!swaps.length) {
+                for (const { rx, from, to } of INSTEAD_RXS) {
+                    for (const m of message.matchAll(rx)) {
+                        if (SWAP_NOT_TARGET_RX.test(normalizeText(m[to].trim()))) continue;
+                        const sw = { from: m[from], to: m[to], rename: false };
+                        const inner = sw.to.match(/\s*,?\s*(?:mas\s+)?(?:(com|sem)\s+(?:o\s+|a\s+|um\s+|uma\s+)?(?:pictogramas?|pictos?|imag(?:em|ens)|desenhos?)|por\s+favor|se\s+faz(?:es)?\s+(?:o\s+)?favor|obrigad[oa])\s*$/i);
+                        if (inner) {
+                            sw.to = sw.to.slice(0, inner.index);
+                            if (inner[1]) sw.picto = inner[1].toLowerCase();
+                        }
+                        let end = m.index + m[0].length;
+                        for (; ;) {
+                            SWAP_TAIL_RX.lastIndex = end;
+                            const tail = SWAP_TAIL_RX.exec(message);
+                            if (!tail) break;
+                            if (tail[1]) sw.picto = tail[1].toLowerCase();
+                            end += tail[0].length;
+                        }
+                        swaps.push(sw);
+                        spans.push([m.index, end]);
+                    }
+                    if (swaps.length) break;
+                }
+            }
             return { swaps, spans };
+        }
+
+        const REMOVE_ONLY_RX = /^\s*(?:por\s+favor[,\s]+)?(?:(?:remov|retir|elimin|apag)\p{L}*|tir[ae](?:-me)?|j[aá]\s+n[aã]o\s+quero|n[aã]o\s+quero(?:\s+mais)?)\s+(.+?)[\s.!]*(?:,?\s*(?:por\s+favor|se\s+faz(?:es)?\s+(?:o\s+)?favor|obrigad[oa]))?[\s.!]*$/iu;
+        const REMOVE_ITEM_LEAD_RX = /^(?:(?:o|a|os|as)\s+)?(?:(?:tecla|palavra|letra|n[uú]mero|d[ií]gito|bot[aã]o|s[ií]mbolo)s?\s+(?:d[aeo]s?\s+)?)?(?:(?:o|a)\s+)?/i;
+        const VOWEL_KEYS = ['A', 'E', 'I', 'O', 'U'];
+
+        function looseKeyCount(sections, ref) {
+            const target = normalizeText(ref);
+            let n = 0;
+            for (const sec of sections) for (const k of sec.keys) {
+                if (!k.isPrediction && [k.image, k.value, k.label, k.pictoLabel].filter(Boolean).map(normalizeText).includes(target)) n++;
+            }
+            return n;
+        }
+
+        function tryRemoveKeysDry(message) {
+            const saved = { sections: currentPreviewSections, wants: currentWants };
+            currentPreviewSections = cloneSections(currentPreviewSections);
+            currentWants = { ...currentWants };
+            try {
+                const r = tryRemoveKeys(message);
+                return r.matched && r.ok;
+            } finally {
+                currentPreviewSections = saved.sections;
+                currentWants = saved.wants;
+            }
+        }
+
+        function tryRemoveKeys(message) {
+            if (!currentPreviewSections || !currentPreviewSections.some(sec => sec.keys.length)) return { matched: false };
+            const m = message.match(REMOVE_ONLY_RX);
+            if (!m) return { matched: false };
+            const body = m[1].replace(/\s+(?:d[oa]|n[oa])\s+teclado(?:\s+\S+)?$/i, '').trim();
+            const whole = body.replace(REMOVE_ITEM_LEAD_RX, '').trim().replace(/^["“«]|["”»]$/g, '');
+            const split = body.split(/\s*,\s*|\s+e\s+/);
+            const items = split.length > 1 && whole.length > 1 && findKeyRef(currentPreviewSections, whole)
+                ? [whole]
+                : split.map(x => x.replace(REMOVE_ITEM_LEAD_RX, '').trim().replace(/^["“«]|["”»]$/g, '')).filter(Boolean);
+            if (!items.length) return { matched: false };
+            if (items.length > 1 && split.some(i => /^[oa]$/i.test(i.trim()))) return { matched: false };
+            const letterRefs = currentPreviewSections.flatMap(section => section.keys.map((k, index) => ({ section, index, k })))
+                .filter(({ k }) => !k.isAction && !k.isPrediction && /^[A-Za-z]$/.test(k.image || '') && /^[A-Za-z]$/.test(k.value || ''));
+            const targets = [];
+            for (const item of items) {
+                const n = normalizeText(item);
+                if (n === 'vogais' || n === 'consoantes') {
+                    const hits = letterRefs.filter(({ k }) => VOWEL_KEYS.includes(k.image.toUpperCase()) === (n === 'vogais'));
+                    if (!hits.length) return { matched: false };
+                    targets.push(...hits);
+                    continue;
+                }
+                const ref = Object.prototype.hasOwnProperty.call(NUMBER_WORDS, n) && n !== 'um' && n !== 'uma' ? String(NUMBER_WORDS[n]) : item;
+                const hit = findKeyRef(currentPreviewSections, ref);
+                if (!hit) {
+                    if (looseKeyCount(currentPreviewSections, ref) > 1) {
+                        return { matched: true, ok: false, reason: `Há mais de uma tecla parecida com "${item}". Escreve o nome exatamente como está na tecla, com acentos.` };
+                    }
+                    return { matched: false };
+                }
+                targets.push(hit);
+            }
+            const doomed = new Set(targets.map(t => t.section.keys[t.index]));
+            const excluded = new Set(currentWants.excludedKeys || []);
+            const removed = [];
+            for (const old of doomed) {
+                removed.push(old.pictoLabel || old.label || old.value || old.image);
+                if (old.isAction) currentWants.actionValues = (currentWants.actionValues || []).filter(v => v !== old.value);
+                else if ((old.image || '').length === 1) excluded.add(/^[a-z]$/i.test(old.image) ? old.image.toUpperCase() : old.image);
+            }
+            currentWants.excludedKeys = [...excluded];
+            for (const sec of currentPreviewSections) sec.keys = sec.keys.filter(k => !doomed.has(k));
+            currentPreviewSections = currentPreviewSections.filter(sec => sec.keys.length);
+            return { matched: true, ok: true, removed };
         }
 
         function trySwapKeys(message) {
@@ -3871,9 +4105,9 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             for (const sw of swaps) {
                 const from = findKeyRef(currentPreviewSections, unquote(sw.from));
                 if (!from) return { matched: false };
-                pairs.push({ from, to: unquote(sw.to), rename: sw.rename });
+                pairs.push({ from, to: unquote(sw.to), rename: sw.rename, picto: sw.picto });
             }
-            for (const { from, to, rename } of pairs) {
+            for (const { from, to, rename, picto } of pairs) {
                 const old = from.section.keys[from.index];
                 const clash = findKeyRef(currentPreviewSections, to);
                 if (clash && clash.section.keys[clash.index] !== old) {
@@ -3891,6 +4125,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                         swapped.wantPicto = true;
                         swapped.pictoWritesImage = old.pictoWritesImage;
                     }
+                }
+                if (picto === 'sem' && swapped.isPicto) {
+                    swapped = buildLiteralOrActionKey(to);
+                } else if (picto === 'sem') {
+                    delete swapped.wantPicto;
+                } else if (picto === 'com' && !swapped.isPicto && !swapped.isAction && to.length > 1) {
+                    swapped.wantPicto = true;
                 }
                 from.section.keys[from.index] = swapped;
                 retired.push(keyIdentity(old.pictoLabel || old.label || old.value || ''));
@@ -3994,6 +4235,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
         function stripPictogramClause(text) {
             return text
+                .replace(/,?\s*(?:com|em|como)\s+(?:uns\s+|os\s+)?(?:pictos?|desenhos|figuras|pi[ck]?to?gr?a?m\p{L}*)[\s.!]*$/giu, '')
                 .replace(/,?\s*(?:com|em|como)\s+(?:um\s+)?pictogramas?[\s.!]*$/gi, '')
                 .replace(/,?\s*(?:com|em|como)\s+(?:uma\s+)?imag(?:em|ens)[\s.!]*$/gi, '')
                 .replace(/,?\s*imag(?:em|ens)\s+arasaac[\s.!]*$/gi, '')
@@ -4049,13 +4291,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         const KBD_NAME_RX = /\b(?:com\s+(?:o\s+)?(?:nome|t[ií]tulo)|chamad[oa]|intitulad[oa]|de\s+nome)\s*[:=]?\s*(?:["“«]([^"”»]+)["”»]|((?:(?!(?:com|e|que|para|onde|contendo|incluindo|sem|cada|tod[oa]s?)(?![\p{L}]))[^\s,;.]+\s*){1,3}))/giu;
         const KBD_HOST_RX = new RegExp(`(?:^|[.!?;]\\s+|,\\s*|\\be\\s+|(?<=\\b${KBD_VERBS}\\s))(?:no|do|ao|para\\s+o|dentro\\s+do)\\s+teclado\\s+(?!${HOST_SKIP}(?![\\p{L}]))(?:chamado\\s+|intitulado\\s+)?(?:["“«]([^"”»]+)["”»]|((?:(?!(?:${KBD_VERBS}|uma?|nova)(?![\\p{L}]))[^\\s,;.:!?]+\\s*){1,3}))(?:\\s*[,:;]|(?=\\s+${KBD_VERBS}|\\s+(?:(?:uma?|a|o)\\s+)?(?:nova\\s+)?(?:tecla|liga[cç][aã]o|atalho|link)(?![\\p{L}])))`, 'giu');
         const KBD_HOST_CAP_RX = /(?:^|[.!?;]\s+|,\s*|\be\s+)(?:[Nn]o|[Dd]o|[Aa]o|[Pp]ara\s+o|[Dd]entro\s+do)\s+teclado\s+(?:d[aoe]s?\s+)?(\p{Lu}[^\s,;.:!?]*(?:\s+[^\s,;.:!?]+){0,4}?)\s*[,:;]/gu;
-        const KBD_OPEN_RX = /(?:^|[.!?;]\s+|,\s*)(?:abr[ae]|abrir|carreg\p{L}*|edit[ae]\p{L}*|us[ae]|pegue|pega)\s+(?:o\s+)?teclado\s+(?:["“«'‘]([^"”»'’]+)["”»'’]|((?:(?!(?:e|com|que|para|de|do|da)(?![\p{L}]))[^\s,;.:!?]+)(?:\s+(?!(?:e|com|que|para)(?![\p{L}]))[^\s,;.:!?]+){0,2}))\s*(?:,\s*|\s+e\s+)/giu;
+        const KBD_OPEN_RX = /(?:^|[.!?;]\s+|,\s*)(?:abr[ae]|abrir|carreg\p{L}*|edit[ae]\p{L}*|us[ae]|pegue|pega)\s+(?:o\s+)?teclado\s+(?:["“«'‘]([^"”»'’]+)["”»'’]|((?:(?!(?:e|com|que|para|de|do|da)(?![\p{L}]))[^\s,;.:!?]+)(?:\s+(?!(?:e|com|que|para)(?![\p{L}]))[^\s,;.:!?]+){0,2}))\s*(?:,\s*|\s+e\s+|[.!]*\s*$)/giu;
         const KBD_NAMED_RX = /\b(?:[Cc]ri|[Ff]a[cz]|[Gg]er|[Qq]uer|[Pp]repar|[Mm]ont)\p{L}*\s+(?:o|um)\s+(?:novo\s+)?teclado\s+(?:["“«]([^"”»]+)["”»]|(\p{Lu}[\p{L}\d'-]*(?:\s+\p{Lu}[\p{L}\d'-]*){0,2}))(?=\s*[,:]?\s+com\b)/u;
         const NOT_A_NAME_RX = /^(?:numeric|alfabetic|qwerty|azerty|abc|simples|basic|grande|pequen|nov[oa]|complet)/;
-        const NEW_KBD_RX = /^(?:por\s+favor[,\s]+)?(?:(?:pode|podes|consegue|consegues)\s+)?(?:cri[ae]r?|faz(?:er)?|gera(?:r)?|constr[oó]i|monta(?:r)?|prepara(?:r)?|desenha(?:r)?|quero|queria|preciso\s+de|gostava\s+de)\w*\s+(?:criar\s+|fazer\s+|ter\s+)?(?:para\s+mim\s+)?(?:um\s+(?:novo\s+)?|o\s+novo\s+|outro\s+)teclado\b/;
+        const NEW_KBD_RX = /^(?:(?:agora|entao|ok|bem|pronto|e)[,\s]+)*(?:por\s+favor[,\s]+)?(?:(?:pode|podes|consegue|consegues|podia|podias)\s+(?:me\s+)?)?(?:cri[ae]r?|faz(?:er)?|fac[ae]|gera(?:r)?|constr[oó]i|monta(?:r)?|prepara(?:r)?|desenha(?:r)?|quero|queria|preciso\s+de|gostava\s+de|vamos\s+(?:criar|fazer))\w*(?:-?\s*(?:me|nos)\b)?\s+(?:criar\s+|fazer\s+|ter\s+)?(?:para\s+mim\s+)?(?:um\s+(?:novo\s+)?|o\s+novo\s+|outro\s+|mais\s+um\s+)teclado\b|^(?:(?:agora|entao|e)[,\s]+)?(?:um\s+(?:novo\s+|outro\s+)?|outro\s+|novo\s+)teclado\b|^(?:(?:agora|entao)[,\s]+)?(?:come[cç]|recome[cç])\w*\s+(?:tudo\s+)?(?:de\s+novo|do\s+zero|outra\s+vez)|^(?:apag|limp)\w*\s+tudo\s+e\b/;
         const NAMED_START_RX = /^(?:por\s+favor[,\s]+)?(?:(?:pode|podes|consegue|consegues)\s+)?(?:cri[ae]r?|faz(?:er)?|gera(?:r)?|constr[oó]i|monta(?:r)?|prepara(?:r)?|quero|queria)\w*\s+(?:criar\s+|fazer\s+)?(?:o|um)\s+(?:novo\s+)?teclado\b/;
         const LINK_NAME = '(?:["“«]([^"”»]+)["”»]|((?:(?!e(?![\\p{L}]))[^\\s,.;!?]+)(?:\\s+(?!e(?![\\p{L}]))[^\\s,.;!?]+){0,2}))';
-        const LINK_KEY_RX = new RegExp(`\\btecla\\s+(?:(?:de|chamada|com\\s+(?:o\\s+)?nome)\\s+)?(?:(?:["“«]([^"”»]+)["”»]|((?:(?!\\btecla\\b).)+?))\\s+)?(?:que\\s+(?:abr|lig|v[aá]|vai|lev|mud|troc|troqu|aced|cham)\\p{L}*|para\\s+(?:abrir|ir|aceder|mudar))(?:\\s+(?:para|ao?|à)(?![\\p{L}]))?(?:\\s+o)?\\s+teclado\\s+${LINK_NAME}`, 'iu');
+        const LINK_KEY_RX = new RegExp(`\\b(?:tecla|bot[aã]o)\\s+(?:(?:de|chamad[ao]|com\\s+(?:o\\s+)?nome)\\s+)?(?:(?:["“«]([^"”»]+)["”»]|((?:(?!\\btecla\\b).)+?))\\s+)?(?:que\\s+(?:abr|lig|v[aá]|vai|lev|mud|troc|troqu|aced|cham)\\p{L}*|para\\s+(?:abrir|ir|aceder|mudar))(?:\\s+(?:para|ao?|à)(?![\\p{L}]))?(?:\\s+o)?\\s+teclado\\s+${LINK_NAME}`, 'iu');
         const LINK_NOUN_RX = new RegExp(`\\b(?:uma\\s+|um\\s+)?(?:liga[cç][aã]o|atalho|link)\\s+(?:para|ao?|à)(?:\\s+o)?\\s+teclado\\s+${LINK_NAME}`, 'iu');
         const LINK_LEAD_RX = /(?:,\s*)?(?:\be\s+)?(?:depois\s+)?(?:acrescent|adicion|inclu|coloc|ponh|p[oõ]e|insir|inser|cri|junt|met)\p{L}*\s+(?:(?:tamb[eé]m|ainda)\s+)?(?:(?:uma?|a|o)\s+)?(?:nov[oa]\s+)?$/iu;
 
@@ -4067,8 +4309,11 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const found = [];
             for (const rx of [KBD_HOST_RX, KBD_HOST_CAP_RX, KBD_OPEN_RX]) {
                 for (const m of text.matchAll(rx)) {
-                    const name = (m[1] || m[2] || '').trim().replace(/^['‘"“«]|['’"”»]$/g, '').trim();
-                    if (name && !new RegExp(`^${HOST_SKIP}$`, 'i').test(name)) found.push({ index: m.index, match: m[0], name });
+                    const name = (m[1] || m[2] || '').trim().replace(/^['‘"“«]|['’"”»]$/g, '').trim()
+                        .replace(/\s+(?:por\s+favor|se\s+faz(?:es)?\s+(?:o\s+)?favor|obrigad[oa])$/i, '').trim();
+                    if (!name || new RegExp(`^${HOST_SKIP}$`, 'i').test(name)) continue;
+                    if (rx === KBD_OPEN_RX && NOT_A_NAME_RX.test(normalizeText(name))) continue;
+                    found.push({ index: m.index, match: m[0], name });
                 }
             }
             found.sort((a, b) => a.index - b.index || b.match.length - a.match.length);
@@ -4118,7 +4363,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (k) hits.push({ index: k.index, end: k.index + k[0].length, label: (k[1] || k[2] || '').trim(), target: (k[3] || k[4] || '').trim() });
             const n = text.match(LINK_NOUN_RX);
             if (n) hits.push({ index: n.index, end: n.index + n[0].length, label: '', target: (n[1] || n[2] || '').trim() });
-            const hit = hits.filter(h => h.target).sort((a, b) => a.index - b.index)[0];
+            const hit = hits.filter(h => h.target && !/^(?:ficar|ser|estar|ter|funcionar|atual|todo|inteiro|novo)$/i.test(normalizeText(h.target.split(/\s+/)[0]))).sort((a, b) => a.index - b.index)[0];
             if (!hit) return null;
             if (!hit.label || hit.label.split(/\s+/).length > 4 || new RegExp('\\b' + KBD_VERBS, 'i').test(normalizeText(hit.label))) hit.label = hit.target;
             return hit;
@@ -4131,10 +4376,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             if (!link) {
                 const host = findHost(raw);
                 const hostName = host ? host.name : '';
-                const body = stripKeyboardNames(raw) || raw;
+                const stripped = stripKeyboardNames(raw);
+                const body = stripped || raw;
                 const norm = normalizeText(raw).trim();
-                const startsNew = (NEW_KBD_RX.test(norm) || (!!createName && NAMED_START_RX.test(norm))) && !hostName;
-                return { raw, createName, hostName, link: null, body, startsNew };
+                const startsNew = (NEW_KBD_RX.test(norm) || (!!createName && NAMED_START_RX.test(norm))) && !hostName
+                    && !/\b(?:igual|assim|mesm[oa]s?|estas?\s+teclas|deste|desse|este|esse|atual)\b/.test(norm);
+                const openOnly = !!hostName && !hasContentWords(stripped.replace(/\b(?:abr[ae]|abrir|carreg\w*|edit\w*|us[ae]|pega|pegue|mostra|mostre|por\s+favor)\b/gi, ' '));
+                return { raw, createName, hostName, link: null, body, startsNew, openOnly };
             }
             const head = raw.slice(0, link.index);
             const lead = head.match(LINK_LEAD_RX);
@@ -4175,6 +4423,11 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         function startFresh() {
+            if (lastRendered && lastRendered.sections.some(sec => sec.keys.length)) {
+                undoStack.push({ sections: cloneSections(lastRendered.sections), wants: { ...lastRendered.wants }, kbd: lastRendered.kbd, draft: lastRendered.draft });
+                if (undoStack.length > 20) undoStack.shift();
+            }
+            lastRendered = null;
             conversationHistory = [];
             currentWants = {};
             currentPreviewSections = null;
@@ -4223,7 +4476,11 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         function activateKeyboard(kbd) {
+            const keepUndo = undoStack;
+            const keepLast = lastRendered;
             startFresh();
+            undoStack = keepUndo;
+            lastRendered = keepLast;
             currentPreviewSections = kbd.sections;
             if (kbd.saved) currentKbdName = kbd.name;
             else currentDraftName = kbd.name || '';
@@ -4261,7 +4518,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const createsTarget = plan.createRaw && hasContentWords(plan.createRaw);
             if (createsTarget) {
                 const sub = planRequest(plan.createRaw);
-                if (!sub.createName && sub.startsNew) sub.createName = link.target;
+                if (!sub.createName && sub.startsNew && plan.hostName) sub.createName = link.target;
                 await runPlan(plan.createRaw, sub, raw);
                 if (epoch !== chatEpoch || !currentPreviewSections) return;
             }
@@ -4273,6 +4530,12 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 host = { name: plan.hostName, saved: false, sections: [] };
             }
             if (!host) host = currentKeyboard() || { name: '', saved: false, sections: [] };
+            if (sameName(host.name, link.target)) {
+                addSystemMessage(`⚠️ O teclado "${host.name}" não pode ter uma tecla que abre ele próprio.`);
+                scroll();
+                saveCurrentConversation();
+                return;
+            }
             activateKeyboard(host);
             if (plan.hostEdit) {
                 await handleMessage(plan.hostEdit, { suggestedName: host.name, raw });
@@ -4282,7 +4545,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             const fileName = diskFile || keyboardFileName(link.target);
             const already = sections.some(sec => sec.keys.some(k => !k.isAction && !k.isPicto && keyIdentity(k.value || '') === keyIdentity(fileName)));
             if (!already) {
-                const key = { image: link.label, label: link.label, value: fileName, isAction: false, linkTo: link.target };
+                const key = { image: link.label, label: link.label, value: fileName, isAction: false };
+                if (!diskFile) key.linkTo = link.target;
                 let chain = sections.find(s => s.name === 'teclados ligados');
                 if (!chain) {
                     chain = { name: 'teclados ligados', keys: [] };
@@ -4307,6 +4571,21 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
         async function runPlan(raw, plan, retryText = raw) {
             if (plan.link) return runLinkPlan(raw, plan);
+            if (plan.openOnly) {
+                if (isCurrentKeyboard(plan.hostName)) {
+                    addMessage(`O teclado "${plan.hostName}" já está aberto. Diz o que queres mudar.`, 'agent');
+                    return;
+                }
+                const epoch = chatEpoch;
+                const file = await findKeyboardFile(plan.hostName);
+                if (epoch !== chatEpoch) return;
+                if (!file) {
+                    addSystemMessage(`ℹ️ Não encontrei o teclado "${plan.hostName}" na pasta do Eugénio. Usa 📂 Abrir para ver os teclados guardados.`);
+                    return;
+                }
+                await loadKeyboardByName(file);
+                return;
+            }
             if (plan.hostName && !isCurrentKeyboard(plan.hostName)) {
                 const epoch = chatEpoch;
                 const ok = await switchToKeyboard(plan.hostName);
@@ -4315,12 +4594,81 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             } else if (plan.startsNew && hasContext()) {
                 startFresh();
             }
-            const before = currentPreviewSections;
+            const seq = previewSeq;
+            const runEpoch = chatEpoch;
             await handleMessage(plan.body, { suggestedName: plan.createName, raw: retryText });
-            if (plan.createName && currentPreviewSections && currentPreviewSections !== before) {
+            if (plan.createName && currentPreviewSections && previewSeq !== seq && runEpoch === chatEpoch) {
                 currentDraftName = plan.createName;
                 currentKbdName = '';
             }
+        }
+
+        const ACK_RX = /^(?:ok(?:ay|ey)?|sim|n[aã]o|obrigad[oa]|obg|brigad[oa]|valeu|certo|perfeito|[oó]timo|boa|fixe|top|show|est[aá]\s+bom|t[aá]\s+bom|tudo\s+bem|ol[aá]|oi|bom\s+dia|boa\s+tarde|boa\s+noite|entendi|percebi|de\s+acordo)(?:[\s,]+(?:obrigad[oa]|claude|eug[eé]nio))?[\s!.,]*$/i;
+        const PLAIN_ACK_RX = /^(?:ok(?:ay|ey)?|obg|valeu|certo|perfeito|[oó]timo|fixe|top|show|est[aá]\s+bom|t[aá]\s+bom|entendi|percebi|de\s+acordo)(?:[\s,]+(?:obrigad[oa]|claude|eug[eé]nio))?[\s!.,]*$/i;
+        const GREETING_RX = /^(?:ol[aá]|oi|bom\s+dia|boa\s+tarde|boa\s+noite)(?![\p{L}])/iu;
+        const THANKS_RX = /obrigad|obg|brigad|valeu/i;
+        const HELP_RX = /^(?:ajuda|help|socorro|instru[cç][oõ]es)[\s!.?]*$|^(?:o\s+)?que\s+(?:(?:[eé]\s+que\s+)?(?:posso|podes|pode|sabes|sabe|consegues|consegue|fazes|faz)|[eé]\s+(?:isto|isso|o\s+eug[eé]nio))\b[^?]*\??\s*$|^como\s+(?:[eé]\s+que\s+)?(?:(?:eu\s+)?(?:posso|consigo|fa[cç]o|guardo|gravo|salvo|crio|acrescento|adiciono|ponho|coloco|tiro|removo|apago|ligo|abro|uso|mudo|troco)|se\s+(?:faz|usa|guarda|cria)|funciona)\b[^?]*\??\s*$/i;
+        const UNDO_RX = /^(?:desfaz(?:er)?|desfa[cç]a|anula(?:r)?|anule|volta(?:r)?\s+(?:atr[aá]s|para\s+tr[aá]s|ao\s+anterior|[aà]\s+vers[aã]o\s+anterior)|cancela(?:r)?\s+(?:a\s+)?[uú]ltima\s+(?:altera[cç][aã]o|mudan[cç]a))(?:\s+(?:isso|isto|a\s+[uú]ltima(?:\s+(?:altera[cç][aã]o|mudan[cç]a))?|o\s+[uú]ltimo\s+pedido))?[\s!.]*$/i;
+        const SAVE_CMD_RX = /^(?:guard[ae](?:r)?|salv[ae](?:r)?|grav[ae](?:r)?)(?:\s+(?:o|este|esse)\s+teclado|\s+teclado)?(?:\s+(?:como|com\s+o\s+nome)\s+["“«]?(.+?)["”»]?)?[\s!.]*$/i;
+        const CLEAR_RX = /^(?:limp[ae](?:r)?|apag[ae](?:r)?|apague)\s+(?:tudo|o\s+teclado(?:\s+todo)?)[\s!.]*$/i;
+        const HELP_TEXT = 'Posso criar e editar teclados para o Eugénio. Alguns exemplos:\n' +
+            '• "Cria um teclado com as palavras sim, não e água, com pictogramas"\n' +
+            '• "Cria um teclado com as vogais, o espaço e o apagar"\n' +
+            '• "Acrescenta a tecla pão" · "Tira o leite" · "Troca o pão por bolo"\n' +
+            '• "Muda o texto da tecla Pai para Papá"\n' +
+            '• "No teclado Família, acrescenta uma tecla Comida que abra o teclado Comida"\n' +
+            '• "Abre o teclado Família" · "Desfaz" · "Guarda o teclado como Rotina"\n' +
+            'Para guardar também podes clicar ✅ Aprovado por baixo do teclado.';
+
+        function undoLast() {
+            const prev = undoStack.pop();
+            if (!prev) {
+                addMessage('Não há nenhuma alteração para desfazer neste teclado.', 'agent');
+                return;
+            }
+            undoing = true;
+            try {
+                currentWants = { ...prev.wants };
+                currentKbdName = prev.kbd;
+                currentDraftName = prev.draft;
+                const msgGroup = addMessage('Desfeito: voltei à versão anterior do teclado. Revê as teclas abaixo e clica Aprovado.', 'agent', { memory: memoryOn });
+                msgGroup.appendChild(renderPreview(prev.sections, msgGroup, '', 0, prev.kbd || prev.draft));
+                currentWants = { ...prev.wants };
+                lastRendered.wants = { ...prev.wants };
+            } finally {
+                undoing = false;
+            }
+        }
+
+        function runCommand(raw) {
+            const text = raw.trim();
+            if (UNDO_RX.test(text)) {
+                undoLast();
+            } else if (CLEAR_RX.test(text)) {
+                startFresh();
+                addMessage('Teclado limpo. Descreve o novo teclado que queres criar.', 'agent');
+            } else if (SAVE_CMD_RX.test(text) && !new RegExp('\\b' + KBD_VERBS, 'i').test(normalizeText(text.match(SAVE_CMD_RX)[1] || ''))) {
+                const name = (text.match(SAVE_CMD_RX)[1] || '').trim();
+                if (!currentApprove || currentApprove.sections !== currentPreviewSections || !currentPreviewSections.some(sec => sec.keys.length)) {
+                    addMessage('Ainda não há nenhum teclado no ecrã para guardar.', 'agent');
+                } else if (currentApprove.btn.disabled) {
+                    addMessage(`Este teclado já está guardado${currentKbdName ? ` como "${currentKbdName}"` : ''}. Pede outra alteração para voltar a guardar.`, 'agent');
+                } else {
+                    openSaveModal(currentPreviewSections, currentApprove.btn, name || currentApprove.name);
+                }
+            } else if (HELP_RX.test(text)) {
+                addMessage(HELP_TEXT, 'agent');
+            } else if (ACK_RX.test(text) && (PLAIN_ACK_RX.test(text) || !(currentPreviewSections && currentPreviewSections.some(sec => sec.keys.length)))) {
+                const hasKbd = currentPreviewSections && currentPreviewSections.some(sec => sec.keys.length);
+                if (GREETING_RX.test(text)) addMessage(`Olá! Descreve o teclado que queres criar, por exemplo: "Cria um teclado com as palavras sim, não e água, com pictogramas". Se querias uma tecla "${text.replace(/[\s!.,]+$/, '')}", escreve "Cria um teclado com ${text.replace(/[\s!.,]+$/, '').toLowerCase()}". Escreve "ajuda" para ver mais exemplos.`, 'agent');
+                else if (THANKS_RX.test(text)) addMessage(hasKbd ? 'De nada! Se estiver tudo certo, clica ✅ Aprovado para guardar o teclado.' : 'De nada!', 'agent');
+                else addMessage(hasKbd ? 'Certo. Podes pedir outra alteração ou clicar ✅ Aprovado para guardar o teclado.' : 'Certo. Descreve o teclado que queres criar.', 'agent');
+            } else {
+                return false;
+            }
+            scroll();
+            saveCurrentConversation();
+            return true;
         }
 
         async function sendMessage() {
@@ -4334,6 +4682,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
             const epoch = planEpoch = chatEpoch;
             try {
+                if (runCommand(raw)) return;
                 await runPlan(raw, planRequest(raw));
             } finally {
                 if (planEpoch === epoch) planEpoch = -1;
@@ -4377,9 +4726,14 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         }
 
         async function handleMessageBody(message, opts = {}) {
+            message = message.replace(/\bpi[ck]?to?gr?a?m\p{L}*/giu, w => /^pictogramas?$/i.test(w) ? w : 'pictogramas').replace(/\bpictos\b/gi, 'pictogramas');
+            const livePreview = currentPreviewSections;
+            currentPreviewSections = cloneSections(livePreview);
+            const keepLive = () => { currentPreviewSections = livePreview; };
             const swapResult = trySwapKeys(message);
             if (swapResult.matched) {
                 if (!swapResult.ok) {
+                    keepLive();
                     addSystemMessage(`⚠️ ${swapResult.reason}`);
                     scroll();
                     saveCurrentConversation();
@@ -4410,7 +4764,29 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
 
             let dropPictos = false;
             let noPictoClause = false;
-            const noPictoMatches = message.match(NO_PICTO_RX);
+            const pictoNounKey = (currentPreviewSections || []).some(sec => sec.keys.some(k => /^(?:pictogramas?|pictos?|imag(?:em|ens)|desenhos)$/.test(normalizeText(k.label || k.value || ''))));
+            const noPictoMatches = pictoNounKey && REMOVE_ONLY_RX.test(message) && tryRemoveKeysDry(message) ? null : message.match(NO_PICTO_RX);
+            const targeted = noPictoMatches && currentPreviewSections ? message.match(NO_PICTO_TARGET_RX) : null;
+            if (targeted) {
+                const head = message.slice(0, targeted.index + targeted[0].indexOf(targeted[1]));
+                const items = targeted[1].split(/\s*,\s*|\s+e\s+/).map(x => x.replace(/^(?:d[oa]s?|n[oa]s?)\s+/i, '').replace(REMOVE_ITEM_LEAD_RX, '').trim()).filter(Boolean);
+                const hits = items.map(i => findKeyRef(currentPreviewSections, i));
+                const onlyThis = !head.replace(NO_PICTO_RX, ' ').replace(/\b(?:d[oa]s?|n[oa]s?|por\s+favor|agora|tamb[eé]m|s[oó])\b/gi, ' ').replace(/[\s.,;!?]+/g, '');
+                if (onlyThis && items.length && hits.every(Boolean)) {
+                    const keys = hits.map(h => h.section.keys[h.index]).filter(k => k.isPicto);
+                    if (!keys.length) {
+                        keepLive();
+                        addSystemMessage('ℹ️ Essas teclas não têm pictograma.');
+                    } else {
+                        stripPictos([{ keys }]);
+                        const msgGroup = addMessage(`Pictograma removido de: ${keys.map(k => k.label).join(', ')}. Revê as teclas abaixo e clica Aprovado.`, 'agent', { memory: memoryOn });
+                        msgGroup.appendChild(renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0));
+                    }
+                    scroll();
+                    saveCurrentConversation();
+                    return;
+                }
+            }
             if (noPictoMatches) {
                 noPictoClause = true;
                 dropPictos = noPictoMatches.some(m => !/\bsem\b|\bn[aã]o\b/i.test(m));
@@ -4418,6 +4794,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 if (!rest) {
                     const hasPictos = (currentPreviewSections || []).some(sec => sec.keys.some(k => k.isPicto));
                     if (!hasPictos) {
+                        keepLive();
                         addSystemMessage('ℹ️ Não há pictogramas neste teclado para remover.');
                     } else {
                         stripPictos(currentPreviewSections);
@@ -4449,8 +4826,8 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                 .replace(/predi[cç][aã]o(?:\s+de)?\s+pictogramas?/g, '')
                 .replace(/previs(?:[aã]o|[oõ]es)\s+de\s+pictogramas?/g, '')
                 .replace(/pictogramas?\s+preditos?/g, '')
-                .replace(/\b(?:palavras?|teclas?)\s+["“«]?imag(?:em|ens)\b/g, '');
-            const wantPictos = /pictograma|\bimag(?:em|ens)\b|\bilustrad[ao]s?\b/.test(normForPictoCheck);
+                .replace(/\b(?:palavras?|teclas?)\s+["“«]?(?:imag(?:em|ens)|desenhos?|figuras?)\b/g, '');
+            const wantPictos = /pictograma|\bimag(?:em|ens)\b|\bilustrad[ao]s?\b|\bpictos?\b|\bpi[ck]?to?gr?a?m|\b(?:com|em)\s+(?:os\s+|uns\s+)?(?:desenhos|figuras)\s*(?:[.!]|$)/.test(normForPictoCheck);
             // Por omissão, uma tecla com pictograma MOSTRA a imagem mas ESCREVE A
             // PALAVRA ao ser premida (Escrita de Texto, no manual do Eugénio). Só
             // se o pedido usar um verbo explícito ("escrever"/"inserir" + "imagem"/
@@ -4473,6 +4850,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     const preview = renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0);
                     msgGroup.appendChild(preview);
                 } else {
+                    keepLive();
                     addSystemMessage(`⚠️ ${rowResult.reason}`);
                 }
                 scroll();
@@ -4487,12 +4865,28 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     const preview = renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0);
                     msgGroup.appendChild(preview);
                 } else {
+                    keepLive();
                     addSystemMessage(`⚠️ ${insertResult.reason}`);
                 }
                 scroll();
                 saveCurrentConversation();
                 return;
             }
+
+            const removeResult = tryRemoveKeys(message);
+            if (removeResult.matched) {
+                if (removeResult.ok) {
+                    const msgGroup = addMessage(`Removida(s): ${removeResult.removed.join(', ')}. Revê as teclas abaixo e clica Aprovado.`, 'agent', { memory: memoryOn });
+                    msgGroup.appendChild(renderPreview(currentPreviewSections, msgGroup, opts.raw || message, 0));
+                } else {
+                    keepLive();
+                    addSystemMessage(`⚠️ ${removeResult.reason}`);
+                }
+                scroll();
+                saveCurrentConversation();
+                return;
+            }
+            if (!swapResult.matched) keepLive();
 
             const epoch = chatEpoch;
             setLoading(true);
@@ -4637,8 +5031,17 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     const progressMsg = addSystemMessage(
                         total ? `🖼 A procurar pictogramas... (0/${total})` : '🖼 A procurar pictogramas...'
                     );
+                    const pictoSignal = currentController ? currentController.signal : null;
+                    let pictoCancelled = false;
                     for (const k of pictoTargets) {
-                        if (epoch !== chatEpoch) return;
+                        if (epoch !== chatEpoch) {
+                            progressMsg.textContent = '⚠️ A busca de pictogramas foi interrompida. Repete o pedido para ver o teclado.';
+                            return;
+                        }
+                        if (!pictoSignal || pictoSignal.aborted) {
+                            pictoCancelled = true;
+                            break;
+                        }
                         try {
                             const word = k.value || k.label;
                             const pData = await fetchJsonRetry(`http://localhost:8000/pictogram?q=${encodeURIComponent(word)}`);
@@ -4664,9 +5067,13 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                         done++;
                         progressMsg.textContent = `🖼 A procurar pictogramas... (${done}/${total})`;
                     }
-                    progressMsg.textContent = total
-                        ? `✅ ${found}/${total} pictogramas encontrados. Verifica o preview.`
-                        : '✅ Pictogramas adicionados. Verifica o preview.';
+                    progressMsg.textContent = pictoCancelled
+                        ? `⚠️ Busca de pictogramas cancelada (${found}/${total} encontrados). As outras teclas ficam só com texto.`
+                        : total
+                            ? `✅ ${found}/${total} pictogramas encontrados. Verifica o preview.`
+                            : sections.some(sec => sec.keys.some(k => k.isPicto))
+                                ? '✅ As teclas pedidas já têm pictograma. Verifica o preview.'
+                                : 'ℹ️ Não encontrei teclas de palavras para pôr pictograma.';
                 }
                 if (epoch !== chatEpoch) return;
                 const preview = renderPreview(sections, msgGroup, opts.raw || message, removedCount, opts.suggestedName || '');
@@ -4756,4 +5163,5 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         setInterval(() => { if (!sendBtn.disabled) refreshStatus(); }, 30000);
     </script>
 </body>
+
 </html>
