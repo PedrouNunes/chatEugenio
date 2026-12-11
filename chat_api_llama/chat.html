@@ -2696,7 +2696,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         const WORD_REMOVAL_RX = /\b(?:(?:remov|retir|tir[ae]|elimin|apag|troc|substitu|mud)\w*|sem\b)/;
         const WORD_CATEGORY_RX = /\b(?:letras?|numeros?|acentos?|simbolos?|caracteres?|pictogramas?|imag(?:em|ens)|teclas?|botao|botoes|predicao|vogais|consoantes|alfabeto|linhas?|colunas?)\b/;
 
-        const LIST_ITEM_VERB_RX = /^(?:adicion|acrescent|inclu[ai]|insir|inser[ei]|coloc|coloqu|poe\b|ponh|remov|retir|tir[ae]\b|elimin|apag|troc|troqu|substitu|mud[ae]\b|alter|renome)/;
+        const LIST_ITEM_VERB_RX = /^(?:adicion|acrescent|inclu[ai]|insir|inser[ei]|coloc|coloqu|poe\b|ponh|remov|retir|tir[ae]\b|elimin|apag|troc|troqu|substitu|mud[ae]\b|alter|renome|(?:guard|grav|salv)(?:a|e|ar|em)(?:-o)?(?:\s|$))/;
         const LIST_ITEM_STOP_RX = /^(?:de|do|da|dos|das|com|sem|para|em|no|na|nos|nas|que|e|ou|um|uma|o|a|os|as|cada|todas?|todos?|especiais|especial|funcao|numericas?|numericos?|setas?)\b/;
 
         // "as palavras casa, mesa e sol": lista explícita no pedido
@@ -4350,10 +4350,21 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
             return null;
         }
 
+        const SEQ_NEUTRAL_RX = [
+            /^\s*(?:por\s+favor[,\s]+)?abr(?:a|e|ir|es)\s+(?:o\s+)?teclado\s+[^,;]+?\s*(?:,|;|\s+e\s+)\s*/i,
+            /\s*,?\s*que\s+j[aá]\s+est[aá]\s+guardad[oa]\s*(?=[,;]|\s+e\s+|$)/gi,
+            /(?:\s*[,;]\s*(?:e\s+)?|\s+e\s+)(?:depois\s+)?(?:guard|grav|salv)\p{L}*(?:-o)?(?:\s+(?:as\s+|os\s+|o\s+)?(?:altera[cç](?:[oõ]es|ão)|mudan[cç]as|teclado|isso|isto|tudo))?\s*[.!]?\s*$/iu,
+        ];
+
         function tryLocalSequence(message) {
             if (!currentPreviewSections || !currentPreviewSections.some(sec => sec.keys.length)) return null;
+            const original = message;
+            for (const rx of SEQ_NEUTRAL_RX) message = message.replace(rx, ' ').trim();
+            message = message.replace(/[.!]+$/, '').replace(/^[\s,;]+/, '').trim();
+            const neutral = message !== original.replace(/[.!]+$/, '').trim();
+            if (!message) return null;
             const cuts = [...message.matchAll(SEQ_SPLIT_RX)].map(c => [c.index, c.index + c[0].length]);
-            if (!cuts.length) return null;
+            if (!cuts.length && !neutral) return null;
             const saved = { sections: currentPreviewSections, wants: currentWants };
             const solve = (pos, state, count) => {
                 for (const [end, next] of [...cuts.filter(([a]) => a > pos), [message.length, message.length]]) {
@@ -4363,7 +4374,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
                     if (!note) continue;
                     const after = { sections: currentPreviewSections, wants: currentWants };
                     if (end === message.length) {
-                        if (count) return { notes: [note], state: after };
+                        if (count || neutral) return { notes: [note], state: after };
                         continue;
                     }
                     const rest = solve(next, after, count + 1);
