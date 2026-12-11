@@ -1239,7 +1239,7 @@ Olá! Descreve o teclado que queres criar.
     Exemplo:
         "Quero um teclado com as vogais A E I O U e um botão de apagar."
 
-    Com a memória ligada podes refinar o teclado nas mensagens seguintes:
+Com a memória ligada podes refinar o teclado nas mensagens seguintes:
         "Adiciona também um botão de espaço"
 
 No preview podes remover teclas que não pediste e só depois clicas <strong>Aprovado - Guardar no Eugénio</strong>, que guarda o .tec directamente na pasta do Eugénio.
@@ -4996,7 +4996,7 @@ O botão ❓ Teclas tem atalhos para os botões de acção mais comuns.</div>
         const THANKS_RX = /obrigad|obg|brigad|valeu/i;
         const HELP_RX = /^(?:ajuda|help|socorro|instru[cç][oõ]es)[\s!.?]*$|^(?:o\s+)?que\s+(?:(?:[eé]\s+que\s+)?(?:posso|podes|pode|sabes|sabe|consegues|consegue|fazes|faz)|[eé]\s+(?:isto|isso|o\s+eug[eé]nio))\b[^?]*\??\s*$|^como\s+(?:[eé]\s+que\s+)?(?:(?:eu\s+)?(?:posso|consigo|fa[cç]o|guardo|gravo|salvo|crio|acrescento|adiciono|ponho|coloco|tiro|removo|apago|ligo|abro|uso|mudo|troco)|se\s+(?:faz|usa|guarda|cria)|funciona)\b[^?]*\??\s*$/i;
         const UNDO_RX = /^(?:desfaz(?:er)?|desfa[cç]a|anula(?:r)?|anule|volta(?:r)?\s+(?:atr[aá]s|para\s+tr[aá]s|ao\s+anterior|[aà]\s+vers[aã]o\s+anterior)|cancela(?:r)?\s+(?:a\s+)?[uú]ltima\s+(?:altera[cç][aã]o|mudan[cç]a))(?:\s+(?:isso|isto|a\s+[uú]ltima(?:\s+(?:altera[cç][aã]o|mudan[cç]a))?|o\s+[uú]ltimo\s+pedido))?[\s!.]*$/i;
-        const SAVE_CMD_RX = /^(?:guard[ae](?:r)?|salv[ae](?:r)?|grav[ae](?:r)?)(?:\s+(?:o|este|esse)\s+teclado|\s+teclado)?(?:\s+(?:como|com\s+o\s+nome)\s+["“«]?(.+?)["”»]?)?[\s!.]*$/i;
+        const SAVE_CMD_RX = /^(?:guard[ae](?:r)?|salv[ae](?:r)?|grav[ae](?:r)?)(?:-o|\s+(?:o|este|esse)\s+teclado|\s+teclado|\s+(?:as\s+|estas\s+|essas\s+)?(?:altera[cç](?:[oõ]es|ão)|mudan[cç]as)|\s+(?:isso|isto|tudo))?(?:\s+(?:como|com\s+o\s+nome)\s+["“«]?(.+?)["”»]?)?[\s!.]*$/i;
         const CLEAR_RX = /^(?:limp[ae](?:r)?|apag[ae](?:r)?|apague)\s+(?:tudo|o\s+teclado(?:\s+todo)?)[\s!.]*$/i;
         const HELP_TEXT = 'Posso criar e editar teclados para o Eugénio. Alguns exemplos:\n' +
             '• "Cria um teclado com as palavras sim, não e água, com pictogramas"\n' +
